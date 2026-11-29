@@ -374,7 +374,7 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
     assert(USER_ACCESS(start, end));
 
     uintptr_t d1start, d0start;
-    int free_pt, free_pd0;
+    int free_pt;
     pde_t *pd0, *pt, pde1, pde0;
     d1start = ROUNDDOWN(start, PDSIZE);
     d0start = ROUNDDOWN(start, PTSIZE);
@@ -391,7 +391,6 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
         {
             pd0 = page2kva(pde2page(pde1));
             // try to free all page tables
-            free_pd0 = 1;
             do
             {
                 pde0 = pd0[PDX0(d0start)];
@@ -413,11 +412,18 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
                         pd0[PDX0(d0start)] = 0;
                     }
                 }
-                else
-                    free_pd0 = 0;
                 d0start += PTSIZE;
             } while (d0start != 0 && d0start < d1start + PDSIZE && d0start < end);
             // free level 0 page directory only when all pde0s in it are already invalid
+            int free_pd0 = 1;
+            for (int i = 0; i < NPDEENTRY; i++)
+            {
+                if (pd0[i] & PTE_V)
+                {
+                    free_pd0 = 0;
+                    break;
+                }
+            }
             if (free_pd0)
             {
                 free_page(pde2page(pde1));
@@ -430,8 +436,69 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 }
 
 
-//lab5 function3 YOUR CODE 
+//lab5 function3 2413788
 
+
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
+{
+    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
+    assert(USER_ACCESS(start, end));
+
+    for (uintptr_t va = start; va < end; va += PGSIZE)
+    {
+        pte_t *ptep = get_pte(from, va, 0);
+        if (ptep == NULL)
+        {
+            continue;
+        }
+
+        pte_t pte = *ptep;
+        if ((pte & (PTE_V | PTE_U)) != (PTE_V | PTE_U) ||
+            !(pte & (PTE_R | PTE_X)) ||
+            (pte & (PTE_R | PTE_W)) == PTE_W)
+        {
+            continue;
+        }
+
+        uint32_t perm = pte & ((1UL << PTE_PPN_SHIFT) - 1);
+        struct Page *source = pte2page(pte);
+        struct Page *page = source;
+        bool protect_parent = share && (perm & PTE_W);
+        if (protect_parent)
+        {
+            perm = (perm & ~PTE_W) | PTE_COW;
+        }
+        if (!share)
+        {
+            if (perm & PTE_COW)
+            {
+                perm = (perm & ~PTE_COW) | PTE_W;
+            }
+            page = alloc_page();
+            if (page == NULL)
+            {
+                return -E_NO_MEM;
+            }
+            memcpy(page2kva(page), page2kva(source), PGSIZE);
+        }
+
+        int ret = page_insert(to, page, va, perm);
+        if (ret != 0)
+        {
+            if (!share)
+            {
+                free_page(page);
+            }
+            return ret;
+        }
+        if (protect_parent)
+        {
+            *ptep = (*ptep & ~(pte_t)PTE_W) | PTE_COW;
+            tlb_invalidate(from, va);
+        }
+    }
+    return 0;
+}
 
 //lab4 function1 2413669
 
@@ -474,7 +541,7 @@ int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
 // edited are the ones currently in use by the processor.
 void tlb_invalidate(pde_t *pgdir, uintptr_t la)
 {
-    asm volatile("sfence.vma %0" : : "r"(la));
+    asm volatile("sfence.vma %0" : : "r"(la) : "memory");
 }
 
 // pgdir_alloc_page - call alloc_page & page_insert functions to

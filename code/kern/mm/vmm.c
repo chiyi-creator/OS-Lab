@@ -202,9 +202,37 @@ out:
     return ret;
 }
 
-//lab5 function3 YOUR CODE 
+//lab5 function3 2413788
 
+int dup_mmap(struct mm_struct *to, struct mm_struct *from)
+{
+    assert(to != NULL && from != NULL && to != from);
+    assert(to->pgdir != NULL && from->pgdir != NULL);
 
+    int ret = 0;
+    lock_mm(from);
+    list_entry_t *list = &from->mmap_list;
+    for (list_entry_t *le = list_prev(list); le != list; le = list_prev(le))
+    {
+        struct vma_struct *src = le2vma(le, list_link);
+        struct vma_struct *vma = vma_create(src->vm_start, src->vm_end, src->vm_flags);
+        if (vma == NULL)
+        {
+            ret = -E_NO_MEM;
+            break;
+        }
+
+        // Make partial mappings visible to exit_mmap on failure.
+        insert_vma_struct(to, vma);
+        ret = copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 1);
+        if (ret != 0)
+        {
+            break;
+        }
+    }
+    unlock_mm(from);
+    return ret;
+}
 
 void exit_mmap(struct mm_struct *mm)
 {
