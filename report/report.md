@@ -1089,9 +1089,361 @@ flowchart TD
 
 **负责人：成员 C**
 
-## 五、gdb 调试
+## 五、GDB 调试
 
 ### 5.1 1号成员测试与验证
+
+**负责人：张懿鸾（2413669）**
+
+本次分支任务主要通过双重 GDB 调试方案，观察 RISC-V 用户程序执行系统调用时，从用户态进入内核态、完成系统调用处理并最终返回用户态的完整过程。同时结合 QEMU 源码，分析 ECALL 和 SRET 指令的处理机制以及 TCG 动态翻译过程。
+
+#### 5.1.1 调试环境
+
+首先使用带调试信息的 QEMU 4.1.1 启动 uCore：
+
+```bash
+cd ~/oslab/OS-Lab/code
+
+make debug \
+  QEMU=/home/win/opt/qemu-4.1.1/riscv64-softmmu/qemu-system-riscv64
+```
+
+随后启动 RISC-V GDB，连接 QEMU GDB Stub：
+
+```bash
+/home/win/.local/bin/lab5-gdb-wrapper -q bin/kernel
+```
+
+在 GDB 中执行：
+
+```gdb
+set pagination off
+set remotetimeout unlimited
+target remote :1234
+```
+
+由于用户程序的调试符号没有包含在内核 ELF 文件中，因此还需要手动加载用户程序的符号表：
+
+```gdb
+add-symbol-file obj/__user_exit.out
+```
+
+本次选择 `exit` 用户程序作为调试对象，通过其输出操作触发 `sys_putc` 系统调用。
+
+内核和用户态均存在名为 `sys_putc` 的函数，因此 GDB 设置断点时会显示两个位置。实际命中的位置为用户态的 `user/libs/syscall.c` 中的 `sys_putc`。
+
+![加载用户程序符号表并设置 sys_putc 断点](images/02-user-syscall-breakpoint.png)
+
+#### 5.1.2 用户态系统调用与 ECALL 指令
+
+用户程序通过用户态系统调用封装函数 `syscall()` 发起系统调用。该函数按照 RISC-V 调用约定，将系统调用号和参数放入指定寄存器，再通过内联汇编执行 `ecall` 指令。
+
+本次调试实际命中了用户态 `sys_putc()`，其传入的字符参数为 73，对应 ASCII 字符 `I`。
+
+通过 GDB 查看当前指令及寄存器：
+
+```gdb
+x/7i $pc
+info registers pc a0 a1 a2 a3 a4 a5
+```
+
+观察到：
+
+```text
+pc = 0x800132
+a0 = 0x1e       // 系统调用号 30，即 SYS_putc
+a1 = 0x49       // 参数 73，即字符 I
+a2 = 0
+a3 = 0
+a4 = 0
+a5 = 0
+```
+
+其中，`0x800132` 对应用户态 `sys_putc()` 中的 `ecall` 指令，下一条指令地址为 `0x800136`。
+
+这说明系统调用号和参数已经按照约定完成传递，CPU 即将通过 ECALL 从 U-mode 进入更高特权级的内核态。
+
+![用户态 ECALL 指令及参数寄存器](images/03-user-ecall-ready.png)
+
+#### 5.1.3 QEMU 对 ECALL 的处理及异常分发
+
+在宿主机 GDB 中，首先在 QEMU 的异常辅助函数处设置断点：
+
+```gdb
+break helper_raise_exception
+break riscv_cpu_do_interrupt
+continue
+```
+
+当用户程序执行 ECALL 后，QEMU 命中：
+
+```c
+void helper_raise_exception(CPURISCVState *env,
+                            uint32_t exception)
+{
+    riscv_raise_exception(env, exception, 0);
+}
+```
+
+实际观察到：
+
+```text
+helper_raise_exception
+exception = 8
+```
+
+其中，异常编号 8 对应 RISC-V 的 User ECALL。
+
+继续阅读 `riscv_raise_exception()`，可以发现其主要工作是记录异常编号，并通过 `cpu_loop_exit_restore()` 退出当前 Translation Block，将控制流交还给 QEMU 的 CPU 异常处理流程。
+
+随后，QEMU 调用 `riscv_cpu_do_interrupt()` 处理该异常。
+
+![QEMU helper_raise_exception 命中及调用栈](images/05-qemu-ecall-raise-exception.png)
+
+通过调用栈可以看到，异常辅助函数是在 `code_gen_buffer()` 中执行的，之后经过 `cpu_tb_exec()`、`cpu_loop_exec_tb()` 和 `cpu_exec()` 等函数进入 CPU 异常处理流程。这也体现了 QEMU TCG 动态翻译代码的执行过程。
+
+在进入异常处理函数时，进一步检查 CPU 状态：
+
+```gdb
+p/x cs->exception_index
+p/x ((RISCVCPU *)cs)->env.pc
+p/x ((RISCVCPU *)cs)->env.priv
+```
+
+观察到：
+
+```text
+exception_index = 0x8
+pc              = 0x800132
+priv            = 0x0
+```
+
+说明当前异常来自用户态，发生位置正是之前观察到的 ECALL 指令。
+
+![ECALL 异常发生时的 CPU 状态](images/06-qemu-ecall-exception-entry.png)
+
+继续分析 `riscv_cpu_do_interrupt()`，其首先根据异常编号和当前特权级确定异常处理方式。
+
+本次调试观察到：
+
+```text
+medeleg = 0xb109
+stvec  = 0xffffffffc0200f0c
+mstatus = 0x8000000000046002
+```
+
+进一步检查：
+
+```gdb
+p/x (((RISCVCPU *)cs)->env.medeleg >> 8) & 1
+```
+
+结果为：
+
+```text
+0x1
+```
+
+说明异常编号 8 对应的 User ECALL 已经被委托给 Supervisor Mode 处理。
+
+因此，QEMU 根据 `stvec` 设置新的 PC，并更新相关状态寄存器：
+
+- 将原来的特权级 U-mode 保存到 `mstatus.SPP`。
+- 将原来的中断使能状态保存到 `SPIE`。
+- 清除当前 `SIE`。
+- 将当前异常编号写入 `scause`。
+- 将发生异常的指令地址写入 `sepc`。
+- 将 PC 设置为 `stvec` 指定的内核异常入口。
+- 将当前特权级切换为 S-mode。
+
+![QEMU 异常委托及 stvec 配置](images/07-qemu-ecall-delegation.png)
+
+单步执行异常处理逻辑后，观察到：
+
+```text
+scause = 0x8
+sepc   = 0x800132
+pc     = 0xffffffffc0200f0c
+priv   = 0x1
+```
+
+这表明 CPU 已经从用户态切换至内核态，并跳转到 uCore 的 Trap 入口。
+
+![QEMU 完成 U-mode 到 S-mode 的切换](images/08-qemu-ecall-privilege-switch.png)
+
+#### 5.1.4 uCore 内核系统调用处理
+
+QEMU 完成异常分发和特权级切换后，开始执行 uCore 的异常处理入口。
+
+本次系统调用的内核处理路径为：
+
+```text
+用户态 sys_putc()
+    |
+    v
+ecall
+    |
+    v
+QEMU 异常处理
+    |
+    v
+uCore Trap 入口
+    |
+    v
+trap()
+    |
+    v
+trap_dispatch()
+    |
+    v
+exception_handler()
+    |
+    v
+syscall()
+    |
+    v
+内核态 sys_putc()
+    |
+    v
+cons_putc()
+```
+
+在 uCore 的系统调用处理过程中，`exception_handler()` 根据异常类型识别用户态系统调用，并调用 `syscall()` 进行分发。
+
+随后，系统调用分发表根据系统调用号找到对应的内核处理函数，最终执行内核态 `sys_putc()`，完成字符输出。
+
+同时，系统调用处理结束后，uCore 将保存的异常返回地址 `tf->epc` 增加 4，使其指向 ECALL 后面的下一条用户指令。
+
+因此，本次系统调用的返回地址由：
+
+```text
+0x800132
+```
+
+变为：
+
+```text
+0x800136
+```
+
+#### 5.1.5 QEMU 对 SRET 的处理及返回用户态
+
+系统调用执行结束后，uCore 通过 SRET 指令从内核态返回用户态。
+
+在宿主机 GDB 中设置断点：
+
+```gdb
+break helper_sret
+continue
+```
+
+当执行到 SRET 时，QEMU 命中 `helper_sret()`。
+
+其对应源码位于：
+
+```text
+target/riscv/op_helper.c
+```
+
+主要处理逻辑如下：
+
+```c
+target_ulong helper_sret(CPURISCVState *env,
+                         target_ulong cpu_pc_deb)
+{
+    if (!(env->priv >= PRV_S)) {
+        riscv_raise_exception(env, RISCV_EXCP_ILLEGAL_INST, GETPC());
+    }
+
+    target_ulong retpc = env->sepc;
+
+    target_ulong mstatus = env->mstatus;
+    target_ulong prev_priv = get_field(mstatus, MSTATUS_SPP);
+
+    mstatus = set_field(mstatus, MSTATUS_SIE,
+                        get_field(mstatus, MSTATUS_SPIE));
+    mstatus = set_field(mstatus, MSTATUS_SPIE, 0);
+    mstatus = set_field(mstatus, MSTATUS_SPP, PRV_U);
+
+    riscv_cpu_set_mode(env, prev_priv);
+    env->mstatus = mstatus;
+
+    return retpc;
+}
+```
+
+在函数入口处观察到：
+
+```text
+priv   = 0x1
+pc     = 0xffffffffc0200fda
+sepc   = 0x800136
+scause = 0x8
+mstatus = 0x8000000000046020
+```
+
+说明当前 CPU 仍处于 S-mode，正在执行内核中的 SRET 指令，并且已经准备好返回用户态的下一条指令。
+
+![QEMU 命中 helper_sret 及其调用栈](images/09-qemu-sret-helper-entry.png)
+
+继续执行到 `helper_sret()` 的返回位置，观察 CPU 状态：
+
+```text
+priv   = 0x0
+mstatus = 0x8000000000046002
+sepc   = 0x800136
+```
+
+其中，`priv = 0` 表示 CPU 已经恢复到 U-mode。
+
+最后使用 GDB 的 `finish` 命令执行完 `helper_sret()`，观察到函数返回值为：
+
+```text
+8388918
+```
+
+转换为十六进制：
+
+```text
+0x800136
+```
+
+与之前保存的 `sepc` 完全一致，证明 QEMU 已经正确恢复用户态返回地址。
+
+至此，完整观察到了系统调用从用户态进入内核态，并最终返回用户态的过程。
+
+![SRET 完成特权级恢复并返回用户态](images/10-qemu-sret-return-to-user.png)
+
+#### 5.1.6 QEMU TCG 指令翻译机制分析
+
+通过本次调试还进一步了解了 QEMU 的 TCG（Tiny Code Generator）动态二进制翻译机制。
+
+QEMU 并不是直接逐条解释执行所有 RISC-V 指令，而是通过 TCG 将 Guest 指令翻译为中间表示（TCG IR），再生成宿主机能够执行的机器代码，并以 Translation Block（TB）为单位执行。
+
+结合本次调试，可以将其过程概括为：
+
+```text
+RISC-V Guest 指令
+       |
+       v
+TCG 指令翻译
+       |
+       v
+生成 TCG IR
+       |
+       v
+生成宿主机机器代码
+       |
+       v
+执行 Translation Block
+       |
+       v
+调用对应的 QEMU 辅助函数
+       |
+       v
+模拟 RISC-V 指令的执行效果
+```
+
 
 ### 5.2 2号成员测试与验证
 
