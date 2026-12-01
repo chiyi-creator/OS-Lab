@@ -36,7 +36,7 @@ sys_fork(uint64_t arg[])
     {
         return -E_INVAL;
     }
-    return do_fork(0, 0, current->tf);
+    return do_fork(0, current->tf->gpr.sp, current->tf);
 }
 
 static int
