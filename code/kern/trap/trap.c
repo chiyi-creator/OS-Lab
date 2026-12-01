@@ -126,6 +126,10 @@ void interrupt_handler(struct trapframe *tf)
     case IRQ_S_TIMER:
         clock_set_next_event();
         ticks++;
+        if (current != NULL && !trap_in_kernel(tf))
+        {
+            current->need_resched = 1;
+        }
 
         if (ticks % TICK_NUM == 0)
         {
@@ -183,6 +187,25 @@ void exception_handler(struct trapframe *tf)
         syscall();
         return;
 
+    case CAUSE_LOAD_PAGE_FAULT:
+        if (trap_in_kernel(tf))
+        {
+            cprintf("Load page fault in kernel mode at 0x%016lx\n",
+                    (unsigned long)tf->epc);
+            print_trapframe(tf);
+            panic("unhandled kernel load page fault");
+        }
+        if (current == NULL)
+        {
+            print_trapframe(tf);
+            panic("user load page fault without current process");
+        }
+        cprintf("Unhandled user load page fault at 0x%016lx\n",
+                (unsigned long)tf->tval);
+        print_trapframe(tf);
+        do_exit(-E_FAULT);
+        panic("user load page fault exit returned");
+
     case CAUSE_STORE_PAGE_FAULT:
         // 2413669(Lab5): enter COW handling without advancing the faulting EPC.
         if (trap_in_kernel(tf))
@@ -203,7 +226,8 @@ void exception_handler(struct trapframe *tf)
             cprintf("do_pgfault failed for address 0x%016lx\n",
                     (unsigned long)tf->tval);
             print_trapframe(tf);
-            panic("store page fault handling failed");
+            do_exit(-E_FAULT);
+            panic("store page fault exit returned");
         }
         return;
 

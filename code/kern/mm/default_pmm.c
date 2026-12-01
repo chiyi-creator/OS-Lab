@@ -285,7 +285,7 @@ default_check(void)
 }
 
 const struct pmm_manager default_pmm_manager = {
-    .name = "best_fit_pmm_manager",
+    .name = "default_pmm_manager",
     .init = best_init,
     .init_memmap = best_init_memmap,
     .alloc_pages = best_alloc_pages,

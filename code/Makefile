@@ -37,6 +37,7 @@ CFLAGS  := -mcmodel=medany -O2 -std=gnu99 -Wno-unused
 CFLAGS	+= -fno-builtin -Wall -nostdinc $(DEFS)
 CFLAGS	+= -fno-stack-protector -ffunction-sections -fdata-sections
 CFLAGS	+= -g
+CFLAGS	+= -march=rv64imac_zicsr_zifencei -mabi=lp64
 CTYPE	:= c S
 
 LD      := $(GCCPREFIX)ld
@@ -110,6 +111,7 @@ USRCDIR		+= user
 ULIBDIR		+= user/libs
 
 UCFLAGS		+= $(addprefix -I,$(UINCLUDE))
+UCFLAGS		+= -fnon-call-exceptions
 USER_BINS	:=
 
 $(call add_files_cc,$(call listf_cc,$(ULIBDIR)),ulibs,$(UCFLAGS))

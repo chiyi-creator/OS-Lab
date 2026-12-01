@@ -89,7 +89,7 @@ static void *__slob_get_free_pages(gfp_t gfp, int order)
 
 static inline void __slob_free_pages(void *kva, int order)
 {
-	free_pages(kva2page(kva), 1 << order);
+	free_pages(kva2page((void *)kva), 1 << order);
 }
 
 static void slob_free(void *b, int size);
@@ -193,6 +193,45 @@ static void slob_free(void *block, int size)
 	spin_unlock_irqrestore(&slob_lock, flags);
 }
 
+// 2413669(Lab5): return fully free SLOB pages to the PMM.
+static void slob_release_empty_pages(void)
+{
+	const int page_units = PAGE_SIZE / SLOB_UNIT;
+
+	for (;;)
+	{
+		slob_t *prev = &arena;
+		slob_t *cur = arena.next;
+		slob_t *victim = NULL;
+		unsigned long flags;
+
+		spin_lock_irqsave(&slob_lock, flags);
+		while (cur != &arena)
+		{
+			if (cur->units == page_units &&
+			    !((unsigned long)cur & (PAGE_SIZE - 1)))
+			{
+				prev->next = cur->next;
+				if (slobfree == cur)
+				{
+					slobfree = prev;
+				}
+				victim = cur;
+				break;
+			}
+			prev = cur;
+			cur = cur->next;
+		}
+		spin_unlock_irqrestore(&slob_lock, flags);
+
+		if (victim == NULL)
+		{
+			break;
+		}
+		__slob_free_pages(victim, 0);
+	}
+}
+
 void slob_init(void)
 {
 	cprintf("use SLOB allocator\n");
@@ -283,6 +322,7 @@ void kfree(void *block)
 				spin_unlock_irqrestore(&block_lock, flags);
 				__slob_free_pages(block, bb->order);
 				slob_free(bb, sizeof(bigblock_t));
+				slob_release_empty_pages();
 				return;
 			}
 		}
@@ -290,6 +330,7 @@ void kfree(void *block)
 	}
 
 	slob_free((slob_t *)block - 1, 0);
+	slob_release_empty_pages();
 	return;
 }
 
