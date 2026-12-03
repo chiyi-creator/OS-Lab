@@ -5,7 +5,7 @@
 | 项目 | 内容 |
 |------|------|
 | **实验名称** | 操作系统实验五：用户程序 |
-| **小组成员** | 2413669-张懿鸾（A）、2412419—张祎然（）、2413788-张旗庭|
+| **小组成员** | 2413669-张懿鸾（A）、2412419—张祎然（）、2413788-张旗庭（C）|
 | **完成日期** | 2026-11- |
 
 ### 小组分工
@@ -83,7 +83,7 @@
 |------|--------------------|----------------|----------|
 | 2413669-张懿鸾 | Codex（VS Code）+ ChatGPT | Codex 使用 DeepSeek 后端（DeepSeek-Flash） | 辅助完成 Lab2、Lab3、Lab4 历史代码迁移与整合；借助 Codex Agent 实现系统调用分发、进程管理系统调用适配、页表信息输出及主动让出 CPU 等功能。 |
 | 学号2-姓名2 | [待填写] | [待填写] | [待填写] |
-| 学号3-姓名3 | [待填写] | [待填写] | [待填写] |
+| 2413788-张旗庭 | Codex（VS Code）+ ChatGPT | GPT-6.2 | 辅助理解实验要求与操作系统相关原理、阅读项目源码与定位、梳理模块间的依赖关系，以及完成代码实现与修改、错误排查等工作 |
 
 ---
 
@@ -620,8 +620,710 @@ kfree、cons_putc、print_pgdir 等接口。
 
 ### 4.2 功能模块二：创建加载第一个用户进程功能
 **负责人：** 
+
 ### 4.3 功能模块三：复制用户进程功能
-**负责人：** 
+**负责人：张旗庭 2413788**
+
+#### 4.3.1 实验任务与实现目标
+
+本模块主要负责实现用户进程的复制功能，使已经运行的用户进程能够通过 `fork()` 系统调用创建子进程。在实验四内核线程创建与调度机制的基础上，本次实验进一步引入用户地址空间的复制、用户态执行上下文的保存与恢复，以及父子进程之间的资源管理。
+
+本模块需要实现以下四个核心函数：
+
+| 函数 | 所在文件 | 主要功能 |
+|---|---|---|
+| `do_fork()` | `kern/process/proc.c` | 创建子进程，完成资源分配、上下文复制、进程登记与唤醒 |
+| `copy_mm()` | `kern/process/proc.c` | 根据进程创建标志决定复制或共享地址空间 |
+| `dup_mmap()` | `kern/mm/vmm.c` | 复制父进程的虚拟内存区域及相关页面映射 |
+| `copy_range()` | `kern/mm/pmm.c` | 完成指定地址范围内的物理页面复制或共享 |
+
+本模块的具体实现目标如下：
+
+- 建立完整的用户进程复制机制，正确分配子进程的进程控制块、内核栈及相关资源。
+- 实现用户地址空间与页表映射的复制，保证父子进程之间的内存访问隔离。
+- 正确复制进程执行上下文，使父进程获得子进程的 PID，子进程获得返回值 0，并分别继续执行。
+- 完善资源分配失败时的清理与回退机制，避免内存泄漏。
+- 为后续 COW（Copy-on-Write，写时复制）机制提供页面共享及页表操作基础。
+
+通过本模块的实现，使 uCore 具备由已有用户进程创建新用户进程的能力，并进一步理解进程管理、虚拟内存管理与系统调用机制之间的联系。
+
+#### 4.3.2 用户进程复制的基本原理与整体流程
+
+在实验四中，`do_fork()` 主要用于创建内核线程，不需要考虑独立用户地址空间的复制。而在本次实验中，用户进程拥有自己的虚拟地址空间、用户栈、程序代码和数据，因此创建子进程时，除了分配进程控制块和内核栈，还需要处理用户地址空间、页表映射以及用户态执行上下文。
+
+当用户进程调用 `fork()` 时，通过 `ecall` 指令进入内核，由系统调用分发函数 `syscall()` 调用 `sys_fork()`，进而调用 `do_fork()` 完成子进程的创建。
+
+用户进程复制主要涉及以下三个方面：
+
+- **进程管理信息的建立：** 为子进程分配独立的进程控制块、PID 和内核栈，建立父子进程关系，并将子进程设置为可运行状态。
+- **用户地址空间的复制：** 为子进程建立相应的内存管理结构和页表，复制父进程的虚拟内存区域，并处理其中的物理页面映射。
+- **执行上下文的复制：** 复制父进程的 TrapFrame，设置子进程的初始执行上下文和系统调用返回值，使父子进程能够从 fork 调用结束的位置分别继续执行。
+
+整个用户进程复制过程的核心调用关系如下：
+
+<p align="center">
+  <img src="images/member3/用户进程复制的调用关系.png" alt="fork执行流程" width="400">
+</p>
+<p align="center">图 1 用户进程复制流程</p>
+
+其中，`do_fork()` 负责整个进程复制过程的组织与协调，而 `copy_mm()`、`dup_mmap()` 和 `copy_range()` 分别从地址空间、虚拟内存区域和物理页面三个层次完成内存管理相关操作。
+
+传统的 fork 实现会为子进程分配新的物理页面，并复制父进程的页面内容。本实验结合 Challenge 中的 COW 机制进行优化，使父子进程在创建阶段暂时共享物理页面，在发生写操作时再进行必要的页面复制。具体的 COW 页面共享与权限设置将在 4.5.3 节中详细说明。
+
+#### 4.3.3 进程创建与执行上下文复制：do_fork()
+
+**（1）函数功能**
+
+`do_fork()` 位于 `code/kern/process/proc.c`，是用户进程复制的核心函数，负责组织子进程创建的完整过程，包括进程控制块分配、内核栈分配、地址空间复制、执行上下文复制、进程登记和唤醒等操作。
+
+该函数接收三个参数：
+
+| 参数 | 含义 |
+|---|---|
+| `clone_flags` | 进程创建标志，用于决定父子进程之间的资源共享方式 |
+| `stack` | 子进程需要使用的栈指针 |
+| `tf` | 父进程的 TrapFrame，用于构造子进程的初始执行现场 |
+
+**（2）核心源码**
+
+```c
+int
+do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
+{
+    int ret = -E_NO_FREE_PROC;
+    struct proc_struct *proc = NULL;
+    bool intr_flag;
+
+    assert(current != NULL && tf != NULL);
+
+    if (nr_process >= MAX_PROCESS)
+    {
+        goto fork_out;
+    }
+
+    ret = -E_NO_MEM;
+    proc = alloc_proc();
+    if (proc == NULL)
+    {
+        goto fork_out;
+    }
+
+    proc->parent = current;
+
+    if ((ret = setup_kstack(proc)) != 0)
+    {
+        goto bad_fork_cleanup_proc;
+    }
+
+    if ((ret = copy_mm(clone_flags, proc)) != 0)
+    {
+        goto bad_fork_cleanup_kstack;
+    }
+
+    copy_thread(proc, stack, tf);
+
+    local_intr_save(intr_flag);
+    {
+        proc->pid = get_pid();
+        hash_proc(proc);
+        set_links(proc);
+
+        wakeup_proc(proc);
+        ret = proc->pid;
+    }
+    local_intr_restore(intr_flag);
+
+fork_out:
+    return ret;
+
+bad_fork_cleanup_kstack:
+    put_kstack(proc);
+
+bad_fork_cleanup_proc:
+    kfree(proc);
+    goto fork_out;
+}
+```
+
+**（3）具体实现过程**
+
+1. **检查进程数量并分配进程控制块**
+
+   首先判断当前进程数量是否达到 `MAX_PROCESS` 上限。如果未达到上限，则调用 `alloc_proc()` 为子进程分配并初始化进程控制块，随后将 `proc->parent` 设置为 `current`，建立子进程指向父进程的关系。
+
+2. **分配内核栈**
+
+   调用 `setup_kstack()` 为子进程分配独立的内核栈。即使父子进程共享部分用户空间资源，也必须具有各自独立的内核栈，用于保存异常现场和执行内核函数。
+
+3. **复制用户地址空间**
+
+   调用 `copy_mm(clone_flags, proc)` 处理子进程的地址空间。该函数根据 `clone_flags` 决定是否共享整个地址空间，或者为子进程建立独立的内存管理结构和页表。这是本次实验相较于实验四的重要扩展，具体实现将在下一节介绍。
+
+4. **复制执行上下文**
+
+   调用 `copy_thread()`，将父进程的 TrapFrame 复制到子进程的内核栈中，并将子进程 TrapFrame 中的 `a0` 设置为 0。
+
+   同时，设置子进程的初始上下文，使其第一次被调度时能够通过 `forkret()` 进入异常返回流程，最终恢复用户态执行。
+
+5. **登记并唤醒子进程**
+
+   在关闭本地中断的情况下，依次完成以下操作：
+
+   - `get_pid()`：为子进程分配唯一的 PID。
+   - `hash_proc()`：将子进程加入进程哈希表，便于根据 PID 查找进程。
+   - `set_links()`：将子进程加入进程链表，维护父子及兄弟进程关系，并更新进程数量。
+   - `wakeup_proc()`：将子进程状态设置为 `PROC_RUNNABLE`，使其能够参与后续调度。
+
+   由于上述操作涉及内核共享数据结构，因此使用 `local_intr_save()` 和 `local_intr_restore()` 保护临界区，避免当前单核环境中的中断干扰。
+
+6. **返回子进程 PID**
+
+   子进程创建成功后，将 `proc->pid` 赋值给 `ret` 并返回。该返回值经过系统调用处理函数写入父进程的 TrapFrame，而子进程的返回值已经在 `copy_thread()` 中设置为 0。
+
+**（4）异常处理与资源回收**
+
+进程创建涉及多个资源分配步骤，因此需要考虑中途失败的情况。本函数通过不同的错误处理标签，按照资源分配的逆序完成清理。
+
+| 失败情况 | 处理方式 |
+|---|---|
+| 进程数量达到上限 | 返回 `-E_NO_FREE_PROC` |
+| PCB 分配失败 | 返回 `-E_NO_MEM` |
+| 内核栈分配失败 | 释放已经分配的 PCB |
+| 地址空间复制失败 | 由 `copy_mm()` 清理自身分配的资源，再释放子进程内核栈和 PCB |
+
+这种分阶段的错误处理方式能够避免子进程创建失败后出现资源泄漏，同时保证尚未完成初始化的子进程不会被加入进程管理结构。
+
+需要注意的是，fork 系统调用具有一次调用、两次返回的特点。父进程通过 do_fork() 获得子进程的 PID，而子进程在copy_thread() 中将 TrapFrame 的 a0 寄存器设置为 0。父子进程具有各自独立的执行上下文，并在被调度后从ecall 的下一条指令继续执行，从而实现不同的程序执行路径。
+
+
+#### 4.3.4 用户地址空间复制：copy_mm()
+
+**（1）函数位置与功能**
+
+`copy_mm()` 位于 `code/kern/process/proc.c`，负责在创建子进程时处理父子进程之间的用户地址空间复制与共享。
+
+实验四主要实现内核线程的创建，不需要复制用户地址空间，因此原有的 `copy_mm()` 实现较为简单。在本次实验中，需要进一步支持内存管理结构的创建、页表建立、虚拟内存区域复制以及资源共享等功能。
+
+函数接收两个参数：`clone_flags` 表示进程创建时的资源共享标志，`proc` 指向新创建的子进程控制块。
+
+**（2）函数源码**
+
+```c
+static int
+copy_mm(uint32_t clone_flags, struct proc_struct *proc)
+{
+    assert(current != NULL && proc != NULL);
+    assert(proc->mm == NULL);
+
+    struct mm_struct *parent_mm = current->mm;
+    if (parent_mm == NULL)
+    {
+        return 0;
+    }
+
+    struct mm_struct *mm = parent_mm;
+    if (!(clone_flags & CLONE_VM))
+    {
+        mm = mm_create();
+        if (mm == NULL)
+        {
+            return -E_NO_MEM;
+        }
+
+        int ret = setup_pgdir(mm);
+        if (ret != 0)
+        {
+            mm_destroy(mm);
+            return ret;
+        }
+        ret = dup_mmap(mm, parent_mm);
+        if (ret != 0)
+        {
+            exit_mmap(mm);
+            put_pgdir(mm);
+            mm_destroy(mm);
+            return ret;
+        }
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    mm_count_inc(mm);
+    proc->mm = mm;
+    proc->pgdir = PADDR(mm->pgdir);
+    local_intr_restore(intr_flag);
+    return 0;
+}
+```
+
+**（3）地址空间的三种处理情况**
+
+根据父进程的地址空间和 `clone_flags` 标志，函数将地址空间的处理分为三种情况：
+
+| 条件 | 处理方式 |
+|---|---|
+| `parent_mm == NULL` | 父进程没有用户地址空间，直接返回 0 |
+| `clone_flags & CLONE_VM` | 父子进程共享同一个 `mm_struct` 和页表 |
+| 未设置 `CLONE_VM` | 为子进程建立独立的 `mm_struct` 和页表，并复制虚拟内存区域 |
+
+需要注意，共享整个地址空间与 COW 页面共享是两个不同的概念。前者使父子进程直接使用同一个内存管理结构和页表，后者则使父子进程拥有独立的内存管理结构和页表，仅在物理页面层面进行共享。
+
+**（4）具体实现过程**
+
+1. **检查父进程和子进程状态**
+
+   通过 `assert()` 保证当前进程和子进程控制块均有效，并且子进程尚未建立用户地址空间。随后通过 `current->mm` 获取父进程的内存管理结构。如果父进程没有用户地址空间，则无需复制，直接返回 0。
+
+2. **判断是否共享地址空间**
+
+   首先将 `mm` 指向父进程的内存管理结构。如果设置了 `CLONE_VM` 标志，则跳过地址空间复制过程，直接使用父进程的 `mm_struct`。
+
+   对于普通的 `fork()` 系统调用，传入的 `clone_flags` 为 0，因此需要进入独立地址空间的创建流程。
+
+3. **创建内存管理结构与页表**
+
+   调用 `mm_create()` 为子进程创建新的 `mm_struct`，用于管理其虚拟内存区域。随后调用 `setup_pgdir()` 建立独立的根页表，使子进程拥有自己的页表结构。
+
+4. **复制虚拟内存区域**
+
+   调用 `dup_mmap(mm, parent_mm)`，将父进程的虚拟内存区域复制到子进程，并通过下层的 `copy_range()` 处理相应的物理页面与页表映射。
+
+   本实验在这一过程中结合 COW 机制实现页面共享，具体的页面权限设置与共享方式将在后续章节介绍。
+
+5. **更新引用计数并建立进程与地址空间的联系**
+
+   地址空间准备完成后，关闭本地中断，并执行以下操作：
+
+   - `mm_count_inc(mm)`：增加内存管理结构的引用计数，记录使用该地址空间的进程数量。
+   - `proc->mm = mm`：将内存管理结构与子进程控制块关联。
+   - `proc->pgdir = PADDR(mm->pgdir)`：将根页表的内核虚拟地址转换为物理地址，并保存到子进程控制块中，供后续进程切换时使用。
+
+   最后恢复原有的中断状态并返回 0，表示地址空间处理成功。
+
+**（5）失败处理与资源回收**
+
+地址空间复制涉及多个资源分配步骤，因此函数需要根据失败位置释放已经取得的资源。
+
+| 失败位置 | 资源回收方式 |
+|---|---|
+| `mm_create()` 失败 | 直接返回 `-E_NO_MEM` |
+| `setup_pgdir()` 失败 | 调用 `mm_destroy()` 释放内存管理结构 |
+| `dup_mmap()` 失败 | 依次调用 `exit_mmap()`、`put_pgdir()` 和 `mm_destroy()` |
+
+其中，`exit_mmap()` 负责清理已经建立的用户页面映射及相关下级页表，`put_pgdir()` 负责释放根页表，`mm_destroy()` 负责释放虚拟内存区域及内存管理结构。
+
+通过按照资源分配的逆序进行清理，可以避免地址空间复制失败后出现内存泄漏。同时，只有在全部操作成功后，才会更新引用计数并设置子进程的 `mm` 和 `pgdir`。
+
+
+#### 4.3.5 虚拟内存区域复制：dup_mmap()
+
+**（1）函数位置与功能**
+
+`dup_mmap()` 位于 `code/kern/mm/vmm.c`，负责将父进程的虚拟内存区域复制到子进程，并调用 `copy_range()` 处理对应地址范围内的物理页面与页表映射。
+
+在 uCore 中，`mm_struct` 负责管理进程的整个用户地址空间，而 `vma_struct` 用于描述其中一段连续的虚拟地址区域，包括区域的起始地址、结束地址和访问权限等信息。一个进程可以拥有多个 VMA，并通过 `mmap_list` 链表进行管理。
+
+函数接收两个参数：
+
+- `to`：子进程的内存管理结构，即复制目标。
+- `from`：父进程的内存管理结构，即复制来源。
+
+**（2）函数源码**
+
+```c
+int dup_mmap(struct mm_struct *to, struct mm_struct *from)
+{
+    assert(to != NULL && from != NULL && to != from);
+    assert(to->pgdir != NULL && from->pgdir != NULL);
+
+    int ret = 0;
+    lock_mm(from);
+    list_entry_t *list = &from->mmap_list;
+    for (list_entry_t *le = list_prev(list); le != list; le = list_prev(le))
+    {
+        struct vma_struct *src = le2vma(le, list_link);
+        struct vma_struct *vma = vma_create(src->vm_start, src->vm_end, src->vm_flags);
+        if (vma == NULL)
+        {
+            ret = -E_NO_MEM;
+            break;
+        }
+
+        insert_vma_struct(to, vma);
+        ret = copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 1);
+        if (ret != 0)
+        {
+            break;
+        }
+    }
+    unlock_mm(from);
+    return ret;
+}
+```
+
+**（3）具体实现过程**
+
+1. **检查地址空间的有效性**
+
+   通过 `assert()` 保证源地址空间和目标地址空间均有效，且二者不是同一个 `mm_struct`。同时检查两个地址空间的根页表是否已经建立。
+
+2. **锁定父进程的地址空间**
+
+   调用 `lock_mm(from)` 对父进程的内存管理结构加锁，防止在复制过程中其他执行流修改其虚拟内存区域。
+
+3. **遍历父进程的虚拟内存区域**
+
+   获取父进程的 `mmap_list` 链表，从链表尾部开始，使用 `list_prev()` 逆向遍历所有虚拟内存区域，并通过 `le2vma()` 获得对应的 `vma_struct`。
+
+4. **创建子进程的虚拟内存区域**
+
+   调用 `vma_create()`，根据父进程对应区域的信息创建新的 VMA，主要复制以下三个属性：
+
+   | 属性 | 含义 |
+   |---|---|
+   | `vm_start` | 虚拟内存区域的起始地址 |
+   | `vm_end` | 虚拟内存区域的结束地址 |
+   | `vm_flags` | 虚拟内存区域的访问权限等标志 |
+
+   随后调用 `insert_vma_struct()`，将新创建的 VMA 插入子进程的虚拟内存区域链表。这样，父子进程具有相同的虚拟内存区域布局，但分别拥有独立的 VMA 管理结构。
+
+5. **处理物理页面与页表映射**
+
+   调用 `copy_range()`，处理当前 VMA 对应地址范围内的页面映射。
+
+   ```c
+   ret = copy_range(to->pgdir, from->pgdir,
+                    vma->vm_start, vma->vm_end, 1);
+   ```
+
+   最后一个参数为 1，表示采用页面共享方式。本实验结合 COW 机制，使父子进程暂时共享物理页面，而不立即复制所有页面内容。具体的页面共享与权限修改将在 4.5.3 节中详细说明。
+
+6. **释放锁并返回结果**
+
+   所有虚拟内存区域处理完成后，调用 `unlock_mm(from)` 释放锁，并返回处理结果。正常情况下返回 0，发生错误时返回相应的错误码。
+
+**（4）异常处理与资源回收**
+
+如果 `vma_create()` 分配失败，则将返回值设置为 `-E_NO_MEM` 并退出循环；如果 `copy_range()` 执行失败，则保留其错误码并退出循环。无论复制是否成功，函数最终都会释放父进程地址空间的锁。
+
+本实现中特别需要注意的是，先调用 `insert_vma_struct()`，再调用 `copy_range()`。这是因为页面映射可能在复制过程中部分建立，如果此时发生错误，已经插入的 VMA 能够使上层 `copy_mm()` 中的 `exit_mmap()` 找到对应地址范围，并清理已经建立的映射，避免资源泄漏。
+
+#### 4.3.6 物理页面与页表映射处理：copy_range()
+
+**（1）函数位置与功能**
+
+`copy_range()` 位于 `code/kern/mm/pmm.c`，负责处理指定虚拟地址范围内的物理页面及其页表映射，是用户地址空间复制过程中最底层的核心函数。
+
+`copy_range()` 需要进一步查询父进程的页表，获取对应的物理页面，并根据指定的复制方式，在子进程的页表中建立相应的映射关系。
+
+函数接收以下五个参数：
+
+| 参数 | 含义 |
+|---|---|
+| `to` | 目标进程的根页表 |
+| `from` | 源进程的根页表 |
+| `start` | 待处理虚拟地址范围的起始地址 |
+| `end` | 待处理虚拟地址范围的结束地址，不包含该地址 |
+| `share` | 是否采用物理页面共享方式 |
+
+**（2）函数源码**
+
+```c
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
+{
+    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
+    assert(USER_ACCESS(start, end));
+
+    for (uintptr_t va = start; va < end; va += PGSIZE)
+    {
+        pte_t *ptep = get_pte(from, va, 0);
+        if (ptep == NULL)
+        {
+            continue;
+        }
+
+        pte_t pte = *ptep;
+        if ((pte & (PTE_V | PTE_U)) != (PTE_V | PTE_U) ||
+            !(pte & (PTE_R | PTE_X)) ||
+            (pte & (PTE_R | PTE_W)) == PTE_W)
+        {
+            continue;
+        }
+
+        uint32_t perm = pte & ((1UL << PTE_PPN_SHIFT) - 1);
+        struct Page *source = pte2page(pte);
+        struct Page *page = source;
+        bool protect_parent = share && (perm & PTE_W);
+        if (protect_parent)
+        {
+            perm = (perm & ~PTE_W) | PTE_COW;
+        }
+        if (!share)
+        {
+            if (perm & PTE_COW)
+            {
+                perm = (perm & ~PTE_COW) | PTE_W;
+            }
+            page = alloc_page();
+            if (page == NULL)
+            {
+                return -E_NO_MEM;
+            }
+            memcpy(page2kva(page), page2kva(source), PGSIZE);
+        }
+
+        int ret = page_insert(to, page, va, perm);
+        if (ret != 0)
+        {
+            if (!share)
+            {
+                free_page(page);
+            }
+            return ret;
+        }
+        if (protect_parent)
+        {
+            *ptep = (*ptep & ~(pte_t)PTE_W) | PTE_COW;
+            tlb_invalidate(from, va);
+        }
+    }
+    return 0;
+}
+```
+
+**（3）具体实现过程**
+
+1. **检查地址范围并逐页遍历**
+
+   首先通过 `assert()` 检查起始地址和结束地址是否按照页面大小对齐，并确认待处理范围位于合法的用户地址空间内。
+
+   随后以 `PGSIZE` 为步长遍历 `[start, end)` 范围内的虚拟地址，每次处理一个页面。
+
+2. **查询源进程页表并检查页表项**
+
+   调用 `get_pte(from, va, 0)` 查询父进程中当前虚拟地址对应的页表项。第三个参数为 0，表示只查询已有页表，不创建新的页表。
+
+   如果页表项不存在，则直接跳过当前页面。同时，对已经存在的页表项进行合法性检查：
+
+   | 检查条件 | 作用 |
+   |---|---|
+   | `PTE_V` | 确认页表项有效 |
+   | `PTE_U` | 确认页面允许用户态访问 |
+   | `PTE_R` 或 `PTE_X` | 确认页表项属于叶子映射 |
+   | 不允许仅设置 `PTE_W` 而未设置 `PTE_R` | 排除 RISC-V 中非法的读写权限组合 |
+
+   通过这些检查，避免复制无效页表项、非用户页面及不合法的页面映射。
+
+3. **获取页面属性与物理页面**
+
+   通过以下代码提取页表项中的低位标志，并获取对应的物理页面：
+
+   ```c
+   uint32_t perm = pte & ((1UL << PTE_PPN_SHIFT) - 1);
+   struct Page *source = pte2page(pte);
+   struct Page *page = source;
+   ```
+
+   其中，`perm` 保存页面权限及其他低位标志，`source` 指向父进程原有的物理页面，`page` 指向最终需要映射到子进程中的物理页面。
+
+4. **根据 share 参数选择页面处理方式**
+
+   本函数同时支持普通页面复制和 COW 页面共享两种方式。
+
+   - 当 `share = 0` 时，调用 `alloc_page()` 分配新的物理页面，再通过 `memcpy()` 将原页面的全部内容复制到新页面。如果原页面具有 COW 标记，则清除该标记并恢复写权限，使新页面成为独立的可写页面。
+   - 当 `share = 1` 时，不立即分配新的物理页面，而是让子进程映射父进程已有的物理页面。对于原本可写的页面，需要取消写权限并设置 `PTE_COW` 标记。
+
+   本实验中，`dup_mmap()` 调用 `copy_range()` 时传入的 `share` 为 1，因此普通 fork 实际采用 COW 页面共享方式。具体实现原理将在 4.5.3 节中进一步说明。
+
+5. **建立子进程的页表映射**
+
+   调用 `page_insert()`，将选定的物理页面映射到子进程的相同虚拟地址处：
+
+   ```c
+   int ret = page_insert(to, page, va, perm);
+   ```
+
+   `page_insert()` 负责建立页表映射、维护物理页面引用计数，并处理相关的 TLB 失效操作。
+
+   对于采用 COW 共享方式且原本可写的页面，在子进程映射成功后，还需要修改父进程对应页表项的权限，并刷新相关 TLB，保证父子进程均不能直接写入共享页面。
+
+**（4）异常处理与资源回收**
+
+本函数主要考虑以下两种失败情况：
+
+| 失败情况 | 处理方式 |
+|---|---|
+| `alloc_page()` 分配失败 | 返回 `-E_NO_MEM` |
+| `page_insert()` 建立映射失败 | 如果采用普通复制方式，则释放新分配的物理页面，并返回错误码 |
+
+如果采用共享方式，则不能直接释放原物理页面，因为该页面仍然被父进程使用。
+
+对于此前已经成功建立的子进程页面映射，由上层 `copy_mm()` 调用 `exit_mmap()` 等函数统一清理。
+
+此外，本实现先建立子进程的页面映射，再修改父进程对应页表项的写权限，避免当前页面映射失败时对父进程产生不必要的权限修改。
+
+
+**（5）两种页面复制方式的比较**
+
+| 比较项目 | 普通页面复制 | COW 页面共享 |
+|---|---|---|
+| 物理页面 | 分配新的物理页面 | 暂时共享原物理页面 |
+| 页面内容 | 创建子进程时立即复制 | 发生写操作时按需复制 |
+| 页表结构 | 父子进程各自独立 | 父子进程各自独立 |
+| 写权限 | 保留原有权限或恢复 COW 页面的写权限 | 原本可写的共享页面取消写权限 |
+| fork 阶段开销 | 较大 | 较小 |
+
+通过 `copy_range()` 的实现，用户进程复制过程最终落实到具体的物理页面和页表映射操作。本函数不仅实现了基础的页面复制功能，还为 COW 写时复制机制提供了物理页面共享与权限控制的基础，使进程复制能够在保证内存隔离的同时减少不必要的内存开销。
+
+#### 4.3.7 AI 辅助实现与代码迭代
+
+**提示词原文：**
+
+```text
+现在开始实现进程地址空间复制。
+
+本次任务集中完成以下三个函数：
+
+1. `code/kern/process/proc.c` 中的 `copy_mm()`
+2. `code/kern/mm/vmm.c` 中的 `dup_mmap()`
+3. `code/kern/mm/pmm.c` 中的 `copy_range()`
+
+### 一、整体目标
+
+实现普通用户进程 fork 时的地址空间复制，让子进程获得与父进程内容一致、但相互独立的用户地址空间。
+
+需要同时正确处理 CLONE_VM 所表示的共享地址空间情况。
+
+### 二、具体实现要求
+
+**1. copy_mm()**
+
+根据 clone_flags 区分两种情况：
+
+- 父进程没有 mm：沿用内核线程的处理方式。
+- 设置 CLONE_VM：子进程共享父进程的 mm，正确增加 mm_count，并设置子进程对应的页表信息。
+- 普通 fork：创建新的 mm_struct，建立新的页目录，调用 dup_mmap() 复制父进程的 VMA 和页面映射，正确设置引用计数及子进程的 pgdir。
+
+注意：
+
+- proc->mm 和 proc->pgdir 必须保持一致。
+- mm_count 不能重复增加或遗漏。
+- 失败时必须正确释放已经分配的资源。
+
+**2. dup_mmap()**
+
+遍历父进程的 mmap_list：
+
+- 为每个 VMA 创建对应的新 VMA。
+- 正确复制 vm_start、vm_end 和 vm_flags。
+- 使用 insert_vma_struct() 插入新 VMA，保持地址区间有序。
+- 调用 copy_range() 复制对应 VMA 内的页面映射。
+- 遇到内存分配失败时正确返回错误，由上层完成资源回滚。
+
+注意 mm_lock 的使用，结合现有调用关系决定在哪里加锁，避免重复加锁。
+
+**3. copy_range()**
+
+按照 start 和 end 遍历源页表：
+
+- 查找已经存在且有效的用户页面映射。
+- 获取源物理页及其权限。
+- 当 share 为 false 时，分配新物理页，复制原页面内容，再建立目标页映射。
+- 当 share 为 true 时，正确共享原物理页并通过 page_insert() 维护引用计数。
+- 跳过不存在的页面，不要错误地创建空映射。
+- 处理中途分配失败的情况，保证已建立的映射可以由上层正确回收。
+
+本阶段暂时不实现 COW：
+
+- 不添加 COW 页面标志。
+- 不修改父子页面的写权限。
+- 不实现写保护缺页处理。
+- 不修改 do_pgfault()。
+
+### 三、实现前需要检查的现有接口
+
+请直接阅读项目源码，确认以下接口的实际定义和使用方式：
+
+- mm_create()
+- setup_pgdir()
+- mm_destroy()
+- exit_mmap()
+- put_pgdir()
+- insert_vma_struct()
+- find_vma()
+- get_pte()
+- page_insert()
+- page_remove()
+- page_ref_inc()
+- page_ref_dec()
+- page2kva()
+- pte2page()
+- lock_mm() / unlock_mm()
+
+尤其注意：
+
+1. mm_count 的初始化、增加和减少时机。
+2. 页表的物理地址与内核虚拟地址之间的转换。
+3. copy_range() 失败后物理页和页表页的释放。
+4. dup_mmap() 部分成功后，如何保证 copy_mm() 能完整回滚。
+5. 普通 fork 和 CLONE_VM 两种路径不能混淆。
+
+不要仅仅根据其他版本 uCore 的实现照搬代码，以当前仓库为准。
+
+### 四、修改范围
+
+- 主要修改上述三个函数。
+- 如果确实需要修改其他函数，请先判断是否必要，并说明原因。
+- 不要重写成员 B 已经完成的 do_fork()、do_wait()、do_execve()、load_icode() 等代码。
+- 不要修改成员 A 的 syscall 和 trap 实现。
+- 保留教师原有注释，尤其是中文注释。
+- 保留现有 Lab5 标记，不要删除教师注释或随意改变代码结构。
+- 不要进行无关重构。
+
+### 五、验证要求
+
+完成后：
+
+1. 检查三个函数的接口和调用关系。
+2. 编译修改涉及的目标文件。
+3. 检查是否存在未定义函数、重复定义和类型不匹配。
+4. 检查失败回滚及页面引用计数。
+5. 执行 git diff --check。
+6. 如果当前工具链允许，尝试完整构建。
+
+如果由于尚未实现的 do_pgfault() 或缺少 RISC-V 链接器而无法完成完整构建，请明确报告，不要擅自修改其他成员的代码来绕过问题。
+
+暂时不要提交 Git，不要切换分支。
+
+### 六、最终汇报
+
+请给出：
+
+- 三个函数分别实现了什么。
+- 每个函数的关键实现逻辑。
+- 修改了哪些文件。
+- 是否修改了其他函数，以及原因。
+- 编译结果。
+- 尚存的问题。
+- 当前 git diff。
+
+现在直接开始实现，不需要等待其他成员提供额外说明。
+```
+
+**实现结果：**
+
+本轮完成了 `copy_mm()`、`dup_mmap()` 和 `copy_range()` 的基础实现，并与已有的 `do_fork()` 建立完整的调用关系。
+
+主要实现成果如下：
+
+- 实现普通 fork 的独立地址空间复制，并支持 `CLONE_VM` 共享整个地址空间。
+- 实现父进程 VMA 管理结构的复制、物理页面内容复制以及子进程页表映射的建立。
+- 正确处理 `mm_struct` 的引用计数及子进程页表地址。
+- 完善内存分配失败时的资源清理与回滚机制。
+
+在本轮代码审查过程中，还发现 `exit_range()` 的页表资源回收逻辑需要进一步完善。随后通过补充提示词，对多个 VMA 共用下级页表的情况进行了专项检查和修正，在释放页表页之前检查相关页表项的有效性，避免提前释放和重复释放页表资源。
+
+本阶段完成的是基础的用户进程复制机制，普通 fork 仍然采用物理页面立即复制的方式，尚未引入 COW 写保护机制。
 
 
 ### 4.4 功能模块四：其余系统调用功能
@@ -840,6 +1542,227 @@ if (!in_kernel)
 1. 明确了 `need_resched` 在主动让出 CPU 过程中的作用。
 2. 将调度请求与实际调度执行分离。
 3. 复用了 `trap()` 中已有的调度触发机制，避免重复实现调度逻辑。
+
+#### 4.4.2
+
+
+#### 4.4.3 do_kill()
+
+**负责人：张旗庭（2413788）**
+
+##### （1）函数功能与实现目标
+
+`do_kill()` 函数定义于 `code/kern/process/proc.c`，其函数声明位于 `code/kern/process/proc.h`：
+
+```c
+int do_kill(int pid);
+```
+
+该函数根据指定的 PID 向目标进程发送终止请求，是实现用户进程退出管理的重要组成部分。
+
+`do_kill()` 通过设置进程控制块中的 `PF_EXITING` 标志通知目标进程退出。如果目标进程处于可中断的睡眠状态，还需要将其唤醒，使其能够在后续执行过程中响应退出请求。
+
+
+##### （2）函数源码
+
+文件路径：`code/kern/process/proc.c`
+
+```c
+int
+do_kill(int pid)
+{
+    bool intr_flag;
+    int ret = -E_INVAL;
+
+    local_intr_save(intr_flag);
+    struct proc_struct *proc = find_proc(pid);
+    // Keep initproc available to reap orphaned children.
+    if (proc == NULL || proc == initproc)
+    {
+        goto out;
+    }
+    if (proc->state == PROC_ZOMBIE || (proc->flags & PF_EXITING))
+    {
+        ret = -E_KILLED;
+        goto out;
+    }
+
+    proc->flags |= PF_EXITING;
+    if (proc->state == PROC_SLEEPING && (proc->wait_state & WT_INTERRUPTED))
+    {
+        wakeup_proc(proc);
+    }
+    ret = 0;
+
+out:
+    local_intr_restore(intr_flag);
+    return ret;
+}
+```
+
+##### （3）具体实现逻辑
+
+**① 中断保护与目标进程查找**
+
+```c
+bool intr_flag;
+int ret = -E_INVAL;
+
+local_intr_save(intr_flag);
+struct proc_struct *proc = find_proc(pid);
+```
+
+首先将返回值初始化为 `-E_INVAL`，随后通过 `local_intr_save()` 保存原有中断状态并关闭本地中断，避免在进程查找和状态修改过程中受到中断的干扰。
+
+调用 `find_proc(pid)` 根据 PID 查找目标进程，获取对应的进程控制块。
+
+**② 检查目标进程的合法性**
+
+```c
+if (proc == NULL || proc == initproc)
+{
+    goto out;
+}
+if (proc->state == PROC_ZOMBIE || (proc->flags & PF_EXITING))
+{
+    ret = -E_KILLED;
+    goto out;
+}
+```
+
+这里分别处理两类异常情况：
+
+- 如果目标进程不存在，或者目标进程为 `initproc`，则返回 `-E_INVAL`。其中，禁止终止 `initproc` 是为了保证系统能够正常接管孤儿进程，并回收其退出后的资源。
+- 如果目标进程已经处于僵尸状态，或者已经设置了 `PF_EXITING` 标志，则返回 `-E_KILLED`，避免对已经退出或收到退出请求的进程重复执行终止操作。
+
+**③ 设置进程退出标志**
+
+```c
+proc->flags |= PF_EXITING;
+```
+
+通过按位或运算设置目标进程的 `PF_EXITING` 标志，同时保留进程控制块中的其他标志。
+
+该操作表示目标进程已经收到终止请求，但并不意味着进程立即停止运行。目标进程需要在后续执行过程中检查这一标志，并进入相应的退出处理流程。
+
+**④ 唤醒处于可中断等待状态的进程**
+
+```c
+if (proc->state == PROC_SLEEPING && (proc->wait_state & WT_INTERRUPTED))
+{
+    wakeup_proc(proc);
+}
+```
+
+如果目标进程正在睡眠，并且其等待状态包含 `WT_INTERRUPTED` 标志，说明该等待过程允许被中断，此时调用 `wakeup_proc()` 将其转换为可运行状态，使其有机会响应退出请求。
+
+对于不可中断的睡眠状态，不强制唤醒目标进程，以避免破坏其正常执行逻辑。
+
+**⑤ 恢复中断状态并返回**
+
+```c
+    ret = 0;
+
+out:
+    local_intr_restore(intr_flag);
+    return ret;
+```
+
+成功设置退出请求后，将返回值设置为 0。正常路径和异常路径统一通过 `out` 标签退出，确保函数在返回之前恢复原有的中断状态。
+
+函数的返回值及对应含义如下：
+
+| 返回值 | 含义 |
+| --- | --- |
+| `0` | 成功设置目标进程的退出请求 |
+| `-E_INVAL` | 目标进程不存在，或者目标进程为 `initproc` |
+| `-E_KILLED` | 目标进程已经退出或已经收到退出请求 |
+
+综上，`do_kill()` 负责提出进程终止请求，而实际的地址空间释放、进程状态转换以及进程控制块回收等操作，则由后续的 `do_exit()` 和 `do_wait()` 等函数协作完成。
+
+##### （4）AI 辅助实现与结果
+
+在完成项目整体代码盘点和相关源码提取后，首先使用 Codex 实现 `do_kill()` 函数。该任务对应成员 C 整体开发过程中的第三轮 AI 交互。
+
+**提示词原文：**
+
+~~~text
+我们现在开始正式实现 Lab5 成员 C 的代码。
+
+本次只实现 `do_kill()`，暂时不要修改其他函数。
+
+### 一、需要实现的功能
+
+文件：`code/kern/process/proc.c`
+
+函数声明已经存在于 `code/kern/process/proc.h`：
+```cpp
+int do_kill(int pid);
+```
+
+目前 `proc.c` 中没有对应的函数实现。
+
+请结合项目现有代码，实现进程终止请求的处理逻辑。
+
+### 二、实现前需要检查的内容
+
+请先阅读以下代码，确保实现符合当前项目的实际设计：
+
+1. `find_proc()`：根据 PID 查找进程。
+2. `wakeup_proc()`：唤醒进程。
+3. `do_wait()`：了解进程等待和 WT_INTERRUPTED 的使用方式。
+4. `do_exit()`：了解进程退出流程。
+5. `sys_kill()`：了解系统调用如何调用 do_kill。
+6. `PF_EXITING`、`WT_INTERRUPTED` 和错误码的定义及使用位置。
+
+### 三、实现要求
+
+结合现有代码，实现以下语义：
+
+1. PID 不合法或者找不到对应进程时，返回项目规定的无效参数错误。
+2. 如果进程已经处于退出过程中，按照项目已有错误码约定返回相应错误。
+3. 如果进程尚未退出，则设置 `PF_EXITING` 标志。
+4. 如果目标进程处于可以被中断的等待状态，需要正确唤醒它，使其有机会执行退出流程。
+5. 注意进程状态，不能对已经处于僵尸状态的进程执行不合适的唤醒操作。
+6. 成功设置退出请求后返回成功。
+
+不要直接照搬其他版本 uCore 的实现，必须结合本项目现有的 `do_wait()`、`do_exit()` 和调度逻辑判断。
+
+### 四、代码修改要求
+
+- 只修改 `do_kill()` 所需的代码。
+- 不要重写 `do_fork()`、`copy_mm()` 等其他函数。
+- 保留所有教师原有注释，包括中文注释。
+- 不要删除或随意改写现有的 Lab5 标记。
+- 不要顺手重构其他模块。
+- 新增注释保持简洁。
+
+### 五、完成后的检查
+
+1. 检查函数声明与定义是否一致。
+2. 检查所有使用到的宏和错误码是否已经定义。
+3. 检查是否存在重复定义。
+4. 查看项目现有 Makefile，执行合适的编译检查。
+5. 不要擅自修改测试代码或运行可能影响其他实验数据的操作。
+
+最后向我汇报：
+
+- 修改了哪个文件、哪个函数。
+- 实际实现了什么逻辑。
+- 修改前后的关键代码差异。
+- 编译是否通过。
+- 是否还有需要注意的问题。
+
+现在直接开始实现，不需要等待其他成员回复。
+~~~
+
+**实现结果：**
+
+本轮通过 Codex 完成了 `code/kern/process/proc.c` 中 `do_kill()` 函数的实现，具体包括目标进程查找、异常状态检查、退出标志设置、可中断等待状态下的进程唤醒以及中断保护。
+
+除提示词中要求的基本功能外，Codex 还增加了对 `initproc` 的保护，避免其被终止后无法正常回收孤儿进程。
+
+团队代码整合并完成相关问题修复后，`make grade` 中涉及进程终止功能的 `spin` 测试成功通过，验证了 `do_kill()` 与进程调度、退出及等待机制之间的协作效果。
 
 ### 4.5 Challenge：实现 Copy on Write（COW）机制
 
@@ -1087,7 +2010,389 @@ flowchart TD
 
 #### 4.5.3 fork 阶段的 COW 页面共享与权限设置
 
-**负责人：成员 C**
+**负责人：张旗庭（2413788）**
+
+##### （1）实验任务与实现目标
+
+本部分主要负责 COW 机制在 fork 阶段的实现。在前面已经完成的用户进程复制功能基础上，将普通 fork 的物理页面立即复制机制升级为写时复制机制。
+
+原有的普通 fork 在创建子进程时，需要为子进程分配新的物理页面，并将父进程的页面内容复制到新页面中。然而，父子进程在后续执行过程中不一定会修改所有页面，因此这种方式可能产生不必要的内存分配与复制开销。
+
+引入 COW 机制后，普通 fork 仍然为子进程建立独立的 `mm_struct`、VMA 和页表，但不再立即复制物理页面，而是让父子进程的页表暂时指向相同的物理页面。对于原本可写的页面，清除父子双方的写权限并设置 COW 标记，待实际发生写操作时，再由缺页异常处理模块完成相应的页面复制或权限恢复。
+
+本部分主要完成以下任务：
+
+- 定义 `PTE_COW` 软件标记，区分 COW 页面与真正的只读页面。
+- 修改 `copy_range()`，实现父子进程的物理页面共享及页表权限设置。
+- 修改 `dup_mmap()`，使普通 fork 采用 COW 页面共享机制。
+- 正确维护共享物理页面的引用计数。
+- 完善 TLB 刷新机制，保证修改后的页表权限及时生效。
+- 完善失败处理机制，并明确与缺页异常处理模块之间的接口约定。
+
+##### （2）PTE_COW 标记定义
+
+文件路径：`code/kern/mm/mmu.h`
+
+```c
+#define PTE_SOFT 0x300 // Reserved for Software
+#define PTE_COW 0x100  // RSW bit 8: formerly writable user leaf with PTE_W clear
+```
+
+RISC-V 页表项中包含供操作系统软件使用的保留位。在本项目中，`PTE_SOFT` 的值为 `0x300`，对应页表项中的第 8 位和第 9 位（从第 0 位开始计数）。
+
+本次实验选择其中的第 8 位定义 `PTE_COW`，其值为 `0x100`，用于标记原本具有写权限、但由于 COW 共享而暂时被设置为只读的用户页面。
+
+设置独立的 COW 标记十分重要，因为不能仅根据 `PTE_W` 是否为 0 判断一个页面是否属于 COW 页面。例如，用户程序的代码段本身可能就是只读的，不应该在发生写缺页异常时为其恢复写权限。
+
+不同类型页面的权限状态如下：
+
+| 页面类型 | PTE_W | PTE_COW |
+| --- | --- | --- |
+| 普通可写页面 | 1 | 0 |
+| COW 页面 | 0 | 1 |
+| 真正的只读页面 | 0 | 0 |
+| 完成 COW 处理后的可写页面 | 1 | 0 |
+
+通过上述设计，缺页异常处理模块能够区分正常的 COW 写缺页异常与非法的只读页面写入操作。
+
+##### （3）copy_range() 的 COW 实现
+
+文件路径：`code/kern/mm/pmm.c`
+
+`copy_range()` 的完整源码已在 4.3.6 节中展示。本节主要分析引入 COW 机制后的关键实现。
+
+**① 获取源物理页面并判断是否需要写保护**
+
+```c
+uint32_t perm = pte & ((1UL << PTE_PPN_SHIFT) - 1);
+struct Page *source = pte2page(pte);
+struct Page *page = source;
+bool protect_parent = share && (perm & PTE_W);
+
+if (protect_parent)
+{
+    perm = (perm & ~PTE_W) | PTE_COW;
+}
+```
+
+首先从源页表项中提取权限及软件标志位，并通过 `pte2page()` 获取对应的物理页面管理结构。
+
+将 `page` 初始化为 `source`，表示默认使用原有的物理页面，而不是重新分配页面。
+
+当 `share` 为真且源页面原本具有写权限时，需要进行 COW 写保护。通过清除 `PTE_W` 并设置 `PTE_COW`，得到用于建立子进程页面映射的权限标志。
+
+对于已经具有 COW 标记的页面，由于其写权限已经被清除，因此可以直接保留原有标记并继续共享。对于真正的只读页面，则保留原有权限，不额外设置 COW 标记。
+
+**② 保留普通物理页面复制机制**
+
+```c
+if (!share)
+{
+    if (perm & PTE_COW)
+    {
+        perm = (perm & ~PTE_COW) | PTE_W;
+    }
+    page = alloc_page();
+    if (page == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    memcpy(page2kva(page), page2kva(source), PGSIZE);
+}
+```
+
+为了保持 `copy_range()` 接口的通用性，本次修改没有删除原有的物理页面复制功能。
+
+当 `share` 为假时，仍然调用 `alloc_page()` 分配新的物理页面，并使用 `memcpy()` 复制源页面的全部内容。
+
+如果源页面具有 COW 标记，由于目标页面已经是新分配的独立页面，因此可以清除其 COW 标记并恢复写权限。
+
+两种模式的区别如下：
+
+| 对比内容 | share = 0 | share = 1 |
+| --- | --- | --- |
+| 是否分配新的数据页 | 是 | 否 |
+| 是否立即复制页面内容 | 是 | 否 |
+| 父子进程是否共享物理页面 | 否 | 是 |
+| 是否需要对原本可写的共享页面进行写保护 | 否 | 是 |
+
+**③ 建立子进程的页面映射**
+
+```c
+int ret = page_insert(to, page, va, perm);
+if (ret != 0)
+{
+    if (!share)
+    {
+        free_page(page);
+    }
+    return ret;
+}
+```
+
+通过 `page_insert()` 在目标页表中建立虚拟地址到物理页面的映射。
+
+在 COW 模式下，`page` 指向父进程原有的物理页面，因此子进程建立映射后，父子进程将共享同一个物理页面。`page_insert()` 同时负责维护该页面的引用计数，无需在 `copy_range()` 中重复增加引用计数。
+
+如果建立映射失败，在普通复制模式下需要释放刚刚分配的新页面；在共享模式下则不能直接释放源物理页面，因为该页面仍然被父进程使用。
+
+**④ 修改父进程页表权限并刷新 TLB**
+
+```c
+if (protect_parent)
+{
+    *ptep = (*ptep & ~(pte_t)PTE_W) | PTE_COW;
+    tlb_invalidate(from, va);
+}
+```
+
+在成功建立子进程的 COW 映射后，还需要修改父进程对应的页表项，清除其写权限并设置 COW 标记。
+
+这是实现 COW 的关键步骤。如果只修改子进程的页表权限，而父进程仍然能够直接写入共享页面，那么父进程对页面的修改将直接影响子进程，无法保证进程之间的内存隔离。
+
+修改父进程页表后，通过 `tlb_invalidate()` 刷新对应虚拟地址的 TLB 缓存，避免处理器继续使用原有的可写地址映射。
+
+本次实现采用先建立子进程映射、成功后再修改父进程权限的顺序。如果子进程映射建立失败，就不需要对当前源页面进行额外的权限修改。
+
+**⑤ 完善 TLB 刷新函数**
+
+文件路径：`code/kern/mm/pmm.c`
+
+```c
+void tlb_invalidate(pde_t *pgdir, uintptr_t la)
+{
+    asm volatile("sfence.vma %0" : : "r"(la) : "memory");
+}
+```
+
+`sfence.vma` 是 RISC-V 中用于同步页表修改与后续地址转换的指令。
+
+本次修改为内联汇编增加了 `"memory"` clobber，形成编译器层面的内存屏障，防止编译器将前面的页表写入操作重排到 TLB 刷新指令之后。
+
+通过页表权限修改与 TLB 刷新相配合，保证父进程后续访问 COW 页面时能够使用更新后的权限信息。
+
+##### （4）dup_mmap() 的调用方式调整
+
+文件路径：`code/kern/mm/vmm.c`
+
+在完成 `copy_range()` 的 COW 功能后，需要修改其上层调用函数 `dup_mmap()`，使普通 fork 实际采用 COW 页面共享方式。
+
+关键修改如下：
+
+```c
+// Make partial mappings visible to exit_mmap on failure.
+insert_vma_struct(to, vma);
+ret = copy_range(to->pgdir, from->pgdir,
+                 vma->vm_start, vma->vm_end, 1);
+if (ret != 0)
+{
+    break;
+}
+```
+
+将 `copy_range()` 的最后一个参数设置为 1，即启用 COW 共享模式。
+
+`dup_mmap()` 仍然为子进程创建独立的 VMA，并保留父进程对应虚拟内存区域的起始地址、结束地址以及 `vm_flags`。COW 机制改变的是物理页面的复制方式，而不是取消子进程独立的虚拟地址空间。
+
+此外，先通过 `insert_vma_struct()` 将新建的 VMA 插入子进程的地址空间，再建立对应的页面映射。如果页面映射在建立过程中失败，后续的 `exit_mmap()` 可以根据已经插入的 VMA 找到并回收部分建立的映射。
+
+引入 COW 后，普通 fork 的调用关系如下：
+
+```text
+do_fork()
+    └── copy_mm()
+          ├── mm_create()
+          ├── setup_pgdir()
+          └── dup_mmap()
+                ├── vma_create()
+                ├── insert_vma_struct()
+                └── copy_range(..., 1)
+                      ├── page_insert()
+                      └── tlb_invalidate()
+```
+
+##### （5）引用计数维护
+
+**① 物理页面引用计数维护**
+
+COW 机制允许多个进程的页表项同时指向同一个物理页面，因此必须正确维护 `Page` 结构体中的引用计数。
+
+本次实现复用了项目已有的 `page_insert()` 和页面移除机制：
+
+- fork 前，假设父进程独占某个物理页面，则该页面的引用计数为 1。
+- fork 建立子进程的共享映射后，`page_insert()` 将引用计数增加至 2。
+- 如果后续继续创建子进程并共享该页面，则引用计数继续增加。
+- 当某个进程退出或解除原有页面映射时，通过页面移除机制减少引用计数。
+- 只有当引用计数减少至 0 时，才能释放对应的物理页面。
+
+通过已有的页面管理接口维护引用计数，可以避免在 COW 模块中重复实现相关逻辑。
+
+**② 失败处理与资源回收**
+
+文件路径：`code/kern/mm/pmm.h`
+
+```c
+// With share set, formerly writable pages become read-only COW mappings.
+// On failure, the caller removes partial destination mappings. Source COW entries may remain.
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share);
+```
+
+本次实验在 `copy_range()` 的函数声明处补充了接口约定，明确 COW 共享模式的语义以及失败时的资源回收责任。
+
+如果 fork 过程中某个页面的映射建立失败，`copy_range()` 返回对应错误，由上层的 `dup_mmap()` 和 `copy_mm()` 传递错误并执行资源回滚，回收子进程已经建立的页面映射和相关资源。
+
+对于此前已经被设置为 COW 的父进程页面，不直接恢复其写权限，而是允许保留 COW 标记。这可以避免错误地将仍然存在其他共享引用的页面重新设置为可写。
+
+即使失败回收后某个页面只剩下父进程一个引用，后续写入时也可以由缺页异常处理模块直接恢复其写权限，而不需要重新复制页面。
+
+##### （6）AI 辅助实现与结果
+
+在完成普通 fork 的地址空间复制功能后，进一步使用 Codex 实现 fork 阶段的 COW 页面共享机制。该任务对应成员 C 整体开发过程中的第六轮 AI 交互。
+
+**提示词原文：**
+
+```text
+# Lab5 成员 C：实现 fork 阶段的 COW 页面共享
+
+当前项目已经完成普通 fork 的独立地址空间复制，以及 CLONE_VM 的地址空间共享。
+
+现在需要在现有实现基础上，将普通 fork 的页面复制机制升级为 Copy on Write（COW）。
+
+## 一、任务范围
+
+本次只负责 COW 的 fork 阶段，即：
+
+1. 定义 PTE_COW 软件标记。
+2. fork 时让父子进程共享物理页面。
+3. 对原本可写的页面清除写权限，设置 COW 标记。
+4. 正确维护 Page.ref。
+5. 修改父进程页表后刷新 TLB。
+6. 保证普通只读页面不会被错误标记成 COW。
+7. 为成员 B 后续实现 do_pgfault() 提供明确、稳定的接口约定。
+
+不负责实现 do_pgfault() 的缺页处理逻辑，不修改 trap 入口，不实现 Dirty COW 测试。
+
+## 二、首先检查当前实现
+
+重点阅读：
+
+- code/kern/mm/mmu.h
+- code/libs/riscv.h
+- code/kern/mm/pmm.h
+- code/kern/mm/pmm.c
+- code/kern/mm/vmm.h
+- code/kern/mm/vmm.c
+- code/kern/process/proc.c
+- code/user/cowtest.c
+
+重点检查当前 copy_range()、dup_mmap()、copy_mm() 和 page_insert() 的实现。
+
+搜索 copy_range() 的全部调用位置，确认 share 参数目前的实际用途。
+
+## 三、具体实现要求
+
+### 1. COW 标记
+
+在现有 PTE_SOFT 软件保留位中选择一个未使用的位，定义 PTE_COW。
+
+不要与现有页表标志冲突。
+
+明确记录 PTE_COW 的具体位值，供成员 B 的 do_pgfault() 使用。
+
+### 2. 修改 copy_range()
+
+保留现有函数接口：
+
+int copy_range(pde_t *to, pde_t *from,
+uintptr_t start, uintptr_t end, bool share);
+
+要求：
+
+- share == 0：保留原来的普通物理页面复制逻辑。
+- share == 1：实现 COW 共享语义。
+
+对于 share == 1：
+
+1. 遍历源地址空间中的有效用户页面。
+2. 如果页面原本可写，将源页面和目标页面都映射为只读，并设置 PTE_COW。
+3. 如果页面本身就是 COW 页面，继续共享，不要丢失 COW 标记。
+4. 如果页面原本是真正的只读页面，则直接共享，但不要设置 PTE_COW。
+5. 使用 page_insert() 建立子进程映射，正确增加物理页引用计数。
+6. 父进程页表权限修改后，正确刷新对应 TLB。
+7. 避免修改普通只读页面的权限。
+
+特别注意：父进程原来的可写 PTE 也必须修改，否则父进程仍然可以直接写共享页面。
+
+### 3. 修改 dup_mmap()
+
+普通 fork 的 VMA 复制应该使用 COW 共享模式。
+
+检查现有 copy_range() 调用，将普通 fork 路径切换到 COW 模式。
+
+保留 VMA 的起止地址、权限和原有遍历逻辑。
+
+CLONE_VM 路径继续共享整个 mm，不应重复复制页面。
+
+### 4. 页面引用计数
+
+确保：
+
+- 父进程原本持有一个页面引用。
+- 子进程建立共享映射后，引用计数正确增加。
+- 多次 fork 后，引用计数继续正确增加。
+- 子进程退出后，通过现有 page_remove() 路径减少引用。
+- 不能在 fork 阶段提前释放源物理页面。
+
+### 5. 失败处理
+
+如果创建子进程页面映射时发生内存分配失败：
+
+- 正确返回错误。
+- 不产生页面引用计数泄漏。
+- 不留下无效页表项。
+- 与现有 dup_mmap()、copy_mm() 的失败回收逻辑兼容。
+
+尤其注意：如果 fork 中途失败，父进程已经被设置为 COW 的页面也必须保持安全，不能重新允许对仍被子进程引用的页面进行写入。
+
+## 四、与成员 B 的接口约定
+
+实现结束后，明确提供以下信息：
+
+1. PTE_COW 的宏名称及具体位值。
+2. 如何判断一个 PTE 是 COW 页面。
+3. COW 页面当前的写权限状态。
+4. Page.ref 的含义。
+5. do_pgfault() 成功处理 COW 后，需要如何修改 PTE。
+
+不要自行实现 do_pgfault()，避免与成员 B 的工作冲突。
+
+## 五、验证要求
+
+1. 使用项目 Makefile 编译修改涉及的目标文件。
+2. 检查 copy_range() 的所有调用位置。
+3. 检查父子进程是否映射到同一个物理页面。
+4. 检查父子 PTE 是否都具有只读权限和 COW 标记。
+5. 检查真正只读页面没有被错误标记。
+6. 检查多次 fork 的引用计数变化。
+7. 检查 git diff --check。
+
+如果当前缺少 do_pgfault()，不要为了通过链接而添加空实现。
+
+当前阶段不要求完整 QEMU COW 测试，因为缺页处理由成员 B 负责，后续统一联调。
+
+## 六、修改约束
+
+- 不要修改 do_pgfault()、trap.c 和 trapentry.S。
+- 不要修改 do_kill() 和已经完成的 do_exit()、do_wait()。
+- 不要重复实现已经完成的普通 fork。
+- 不要擅自修改其他无关模块。
+- 保留所有教师原有注释，尤其是中文注释。
+- 保留 Lab5 标记，不删除 YOUR CODE 之外的实验标记。
+- 不要提交 Git，不要切换分支。
+
+完成后输出实际修改的文件、核心实现、接口约定、编译结果和完整 diff 摘要。
+```
+
 
 ## 五、GDB 调试
 
@@ -1447,7 +2752,386 @@ TCG 指令翻译
 
 ### 5.2 2号成员测试与验证
 
-### 5.3 3号成员测试与验证
+
+
+### 5.3 3号成员 GDB 调试：fork 系统调用
+
+**负责人：张旗庭（2413788）**
+
+#### 5.3.1 调试环境与双 GDB 配置
+
+本次实验选择 `cowtest` 用户程序作为调试对象，重点观察 `fork()` 系统调用从用户态进入内核态的过程，以及进程复制和 COW 相关功能的执行情况。
+
+实验采用双 GDB 调试方式，分别从 uCore 操作系统和 QEMU 模拟器两个层面观察系统调用的执行过程。
+
+本次调试共使用三个终端：
+
+| 终端 | 功能 |
+| --- | --- |
+| 终端一 | 运行 QEMU，显示 uCore 系统运行日志 |
+| 终端二 | 使用 RISC-V GDB 调试 uCore 内核及用户程序 |
+| 终端三 | 使用宿主机 GDB 调试 QEMU 源码 |
+
+首先在项目的 `code` 目录下构建 COW 测试程序，并启动 QEMU 调试环境：
+
+```bash
+make build-cowtest
+make debug
+```
+
+在终端二中启动 RISC-V GDB：
+
+```bash
+make gdb
+```
+
+由于用户程序的调试符号没有直接包含在内核符号表中，还需要加载 `cowtest` 对应的符号文件：
+
+```gdb
+add-symbol-file obj/__user_cowtest.out
+```
+
+随后在终端三中，使用宿主机 GDB 附加到正在运行的 QEMU 进程。本次调试中 QEMU 的进程号为 3754：
+
+```bash
+sudo gdb -q /mnt/d/WSL/OS/QEMU/qemu-4.1.1/riscv64-softmmu/qemu-system-riscv64 -p 3754
+```
+
+至此，建立了同时观察客体 RISC-V 指令执行和宿主机 QEMU 源码执行的调试环境。
+
+#### 5.3.2 用户态 fork 调用与 ECALL 指令定位
+
+首先在终端二的 RISC-V GDB 中对 `fork()` 设置断点，并继续执行用户程序：
+
+```gdb
+break fork
+continue
+```
+
+程序成功命中位于 `user/libs/ulib.c` 第 15 行的断点，函数入口地址为 `0x80013e`。
+通过 `step` 命令单步进入 `sys_fork()`，并使用 `list` 查看相关源码。
+
+继续单步进入用户态 `syscall()` 函数，可以看到该函数将系统调用编号绑定到 `a0` 寄存器，将五个参数分别绑定到 `a1` 至 `a5` 寄存器，随后通过内联汇编执行 `ecall` 指令。
+
+为了准确观察用户态进入内核态的位置，执行以下命令：
+
+```gdb
+disassemble /m syscall
+```
+
+通过混合源码与汇编指令的反汇编结果，可以看到程序首先通过 `li` 指令设置系统调用编号和各个参数寄存器，随后执行 ECALL 指令。
+
+<p align="center">
+<img src="images/member3/sys_fork() 的反汇编结果.png" alt="sys_fork() 的反汇编结果" width="500">
+</p>
+
+本次调试中定位到的关键指令地址如下：
+
+| 调试对象 | 地址 |
+| --- | --- |
+| `fork()` 函数入口 | `0x80013e` |
+| `sys_fork()` 函数入口 | `0x8000ea` |
+| ECALL 指令 | `0x8000f6` |
+| ECALL 的下一条指令 | `0x8000fa` |
+
+为了在系统调用真正发生之前观察处理器状态，在 ECALL 指令地址处设置断点：
+
+```gdb
+break *0x8000f6
+continue
+x/3i $pc
+info registers a0 a1 a2 a3 a4 a5 pc
+```
+<p align="center">
+<img src="images/member3/命中 ECALL 断点并查看寄存器.png" alt="命中 ECALL 断点并查看寄存器" width="700">
+</p>
+
+程序成功停在 ECALL 指令处，此时寄存器数值如下：
+
+| 寄存器 | 数值 | 含义 |
+| --- | --- | --- |
+| `a0` | `0x2` | 系统调用编号 SYS_fork |
+| `a1`～`a5` | `0x0` | fork 不需要额外参数 |
+| `pc` | `0x8000f6` | 当前 ECALL 指令地址 |
+
+同时，通过 `x/3i $pc` 可以观察到当前指令及后续两条指令：
+
+```text
+0x8000f6: ecall
+0x8000fa: sext.w a0,a0
+0x8000fc: ret
+```
+
+上述结果验证了用户态 fork 系统调用的参数传递方式，并准确定位了即将触发异常的 ECALL 指令。此时 ECALL 尚未执行，为后续使用宿主机 GDB 观察 QEMU 对该指令的 TCG 翻译和异常处理过程做好了准备。
+
+#### 5.3.3 QEMU 中 ECALL 指令的翻译与异常处理
+
+**（1）ECALL 指令的 TCG 翻译**
+
+在宿主机 GDB 中对 `trans_ecall()` 设置断点，该函数位于 QEMU 源码的：
+
+`target/riscv/insn_trans/trans_privileged.inc.c`
+
+当客体执行到 ECALL 指令时，宿主机 GDB 成功命中断点。通过查看函数源码和调用栈，可以观察到 QEMU 对该指令的解码与翻译过程。
+
+`trans_ecall()` 的主要处理逻辑如下：
+
+```c
+generate_exception(ctx, RISCV_EXCP_U_ECALL);
+exit_tb(ctx);
+ctx->base.is_jmp = DISAS_NORETURN;
+```
+
+该函数生成与环境调用异常相关的中间代码，并结束当前翻译块，后续异常处理过程将根据客体 CPU 的实际状态进行处理。
+
+通过 GDB 的 `bt` 命令观察调用栈，得到主要翻译路径如下：
+
+```text
+tb_gen_code()
+    → gen_intermediate_code()
+    → translator_loop()
+    → riscv_tr_translate_insn()
+    → decode_opc()
+    → decode_insn32()
+    → trans_ecall()
+```
+
+调试中还观察到 ECALL 的机器指令编码为 `0x73`，对应十进制数 115。
+
+<p align="center">
+<img src="images/member3/命中 trans_ecall() 的断点及 bt 调用栈.png" alt="终端三命中 trans_ecall() 的断点及 bt 调用栈" width="1000">
+</p>
+
+
+这说明 QEMU 并不是直接在宿主机上执行 RISC-V 的 ECALL 指令，而是通过 TCG 对客体指令进行翻译，生成相应的异常处理逻辑。
+
+**（2）ECALL 异常的实际处理**
+
+随后在 QEMU 的 `riscv_cpu_do_interrupt()` 函数中继续进行调试。
+
+文件路径：`target/riscv/cpu_helper.c`
+
+通过检查 CPU 状态及相关 CSR，观察到异常处理前后的变化如下：
+
+| 观察对象 | 调试结果 |
+| --- | --- |
+| 异常编号 `exception_index` | 8 |
+| 异常发生前的特权级 | U Mode（0） |
+| `medeleg` | `0xb109` |
+| `stvec` | `0xffffffffc0200f5c` |
+| 异常处理后的特权级 | S Mode（1） |
+| `scause` | 8 |
+| `sepc` | `0x8000f6` |
+| 异常处理后的 PC | `0xffffffffc0200f5c` |
+
+<p align="center">
+<img src="images/member3/异常编号是8.png" alt="异常编号是8" width="300">
+</p>
+
+<p align="center">
+<img src="images/member3/异常发生前.png" alt="异常发生前" width="300">
+</p>
+
+<p align="center">
+<img src="images/member3/异常处理后.png" alt="异常处理后" width="700">
+</p>
+
+其中，异常编号 8 表示来自用户态的环境调用异常。由于 `medeleg` 中对应的第 8 位已经设置，该异常被委托给 S Mode 处理。
+
+QEMU 将异常发生时的指令地址保存到 `sepc` 中，并将 PC 设置为 `stvec` 指定的异常入口地址，同时将客体 CPU 的特权级由 U Mode 切换为 S Mode。
+
+由此观察到了 ECALL 从指令翻译到实际异常处理的过程。
+
+#### 5.3.4 uCore 异常入口与系统调用分发
+
+完成 QEMU 层面的异常处理观察后，继续使用 RISC-V GDB 跟踪 uCore 内核中的执行过程。
+
+**（1）异常入口与 TrapFrame 保存**
+
+相关文件：`code/kern/trap/trapentry.S`
+
+进入异常入口 `__alltraps` 后，内核通过 `SAVE_ALL` 保存用户程序的通用寄存器及相关 CSR，并构造 TrapFrame，随后调用 `trap()`。
+
+本次调试中观察到的 TrapFrame 相关信息如下：
+
+| 观察对象 | 调试结果 |
+| --- | --- |
+| TrapFrame 地址 | `0xffffffffc04c5ee0` |
+| `cause` | 8 |
+| `epc` | `0x8000f6` |
+| `gpr.a0` | 2 |
+| 用户栈指针 | `0x7fffffc0` |
+| 当前进程 PID | 2 |
+| 当前进程名称 | `cowtest` |
+
+<p align="center">
+<img src="images/member3/tf地址.png" alt="tf地址" width="500">
+</p>
+
+<p align="center">
+<img src="images/member3/tf里的值.png" alt="tf里的值" width="800">
+</p>
+
+上述结果与用户态执行 ECALL 前的寄存器状态相对应，说明用户程序的执行上下文已经被保存到内核栈中。
+
+**（2）系统调用识别与分发**
+
+相关文件：
+
+- `code/kern/trap/trap.c`
+- `code/kern/syscall/syscall.c`
+
+在 `exception_handler()` 中，内核根据异常编号识别出用户态 ECALL，并执行以下操作：
+
+```c
+tf->epc += 4;
+syscall();
+```
+
+由于 ECALL 指令长度为 4 字节，将 `epc` 增加 4 可以保证系统调用结束后从下一条指令继续执行，而不是再次执行 ECALL。
+
+进入 `syscall()` 后，内核读取 TrapFrame 中保存的系统调用编号 2，并通过系统调用表找到对应的 `sys_fork()`。
+
+`sys_fork()` 最终调用：
+
+```c
+return do_fork(0, current->tf->gpr.sp, current->tf);
+```
+
+至此，完成了用户态 fork 请求向内核进程管理函数的传递。
+
+#### 5.3.5 do_fork() 与用户地址空间复制过程
+
+文件路径：`code/kern/process/proc.c`
+
+进入 `do_fork()` 后，通过检查函数参数和调用栈，进一步观察用户进程复制过程。
+
+本次调试中观察到：
+
+```text
+clone_flags = 0
+stack = 2147483584
+tf = 0xffffffffc04c5ee0
+```
+
+其中，`clone_flags = 0` 表示本次为普通 fork，而不是通过 `CLONE_VM` 共享整个地址空间。
+
+<p align="center">
+<img src="images/member3/dofork和tf.png" alt="dofork和tf" width="700">
+</p>
+
+
+随后观察 `alloc_proc()` 创建新的进程控制块。新进程在初始化时尚未获得正式 PID，处于 `PROC_UNINIT` 状态。
+
+继续进入 `copy_mm()`，跟踪用户地址空间复制过程，并在 `copy_range()` 中设置断点。
+
+本次命中 `copy_range()` 时观察到的参数如下：
+
+| 参数 | 调试结果 |
+| --- | --- |
+| `to` | `0xffffffffc04d3000` |
+| `from` | `0xffffffffc04c6000` |
+| `start` | `0x7ff00000` |
+| `end` | `0x80000000` |
+| `share` | 1 |
+
+<p align="center">
+<img src="images/member3/copyrange.png" alt="copyrange" width="700">
+</p>
+
+其中，源页表和目标页表地址不同，说明普通 fork 为子进程建立了独立的页表。`share = 1` 则说明当前执行进入了 COW 页面共享路径，而不是普通物理页面立即复制路径。
+
+这一调试结果与本人在模块三和 Challenge 中实现的代码逻辑相对应。
+
+#### 5.3.6 子进程创建结果与返回值验证
+
+继续执行 `do_fork()`，在子进程完成 PID 分配及唤醒操作后，检查新建进程的相关信息。
+
+本次调试结果如下：
+
+| 观察对象 | 调试结果 |
+| --- | --- |
+| 父进程 PID | 2 |
+| 子进程 PID | 3 |
+| 子进程状态 | `PROC_RUNNABLE` |
+| 子进程 TrapFrame 中的 `a0` | 0 |
+
+<p align="center">
+<img src="images/member3/dofork.png" alt="dofork" width="500">
+</p>
+
+子进程获得了独立的 PID，并进入可运行状态，说明进程创建及登记过程已经完成。
+
+在 fork 的返回值设计中，父进程通过 `do_fork()` 获得子进程的 PID，而子进程的返回值由 `copy_thread()` 将其 TrapFrame 中的 `a0` 设置为 0。
+
+本次实际观察到了子进程 TrapFrame 中的 `a0 = 0`，与 fork 的父子进程返回值设计相符。
+
+#### 5.3.7 COW 写缺页异常验证
+
+为了进一步检查 fork 阶段的 COW 页面共享是否能够与缺页异常处理模块正常配合，在 RISC-V GDB 中继续设置 `do_pgfault()` 断点。
+
+文件路径：`code/kern/mm/vmm.c`
+
+程序继续执行后，成功命中 `do_pgfault()`，观察到：
+
+```text
+error_code = 15
+addr = 0x801000
+```
+
+其中，异常编号 15 对应 RISC-V 的 Store Page Fault，即写操作引发的页面异常。
+
+<p align="center">
+<img src="images/member3/pgfault.png" alt="pgfault" width="700">
+</p>
+
+随后使用 `finish` 命令执行至该函数返回，观察到返回值为 0，说明本次缺页异常处理成功。
+
+<p align="center">
+<img src="images/member3/finish返回0.png" alt="finish返回0" width="800">
+</p>
+
+
+此外，在独立运行的 `cowtest` 功能测试中，观察到了以下结果：
+
+```text
+Child: global=300, stack=400
+Parent: global=100, stack=200
+cowtest pass!
+all user-mode processes have quit.
+init check memory pass.
+```
+
+测试结果表明，子进程对全局变量和栈变量的修改没有影响父进程，并且系统最终通过了内存资源回收检查。
+
+结合 `copy_range()` 中的共享模式参数和 `do_pgfault()` 的执行结果，可以验证 fork 阶段的 COW 页面共享与后续写缺页处理能够正常协作。
+
+#### 5.3.8 SRET 返回机制与 TCG 原理分析
+
+**（1）SRET 与用户态恢复机制**
+
+根据 `code/kern/trap/trapentry.S` 中的异常返回代码，系统调用处理完成后，内核通过 `RESTORE_ALL` 恢复 TrapFrame 中保存的寄存器和相关 CSR，随后执行 `sret` 指令。
+
+SRET 根据 `sstatus` 中的 SPP 等状态位恢复相应的特权级，并将 `sepc` 中保存的地址作为返回后的执行地址。
+
+对于正常返回原用户进程的 fork 系统调用路径，由于异常处理阶段已经将 `epc` 增加 4，因此返回后可以从 ECALL 的下一条指令继续执行。
+
+**（2）TCG 指令翻译与 Lab2 地址转换的区别**
+
+在 Lab2 中，双 GDB 调试主要用于观察 QEMU 如何模拟 RISC-V 的虚拟地址转换过程，包括页表遍历、物理地址计算以及软件 TLB 填充。
+
+本次实验则通过 `trans_ecall()` 等函数观察 QEMU 如何对客体 RISC-V 指令进行解码和动态翻译，并进一步观察翻译后的异常处理过程。
+
+两者的主要区别如下：
+
+| 对比内容 | Lab2 地址转换 | Lab5 TCG 指令翻译 |
+| --- | --- | --- |
+| 处理对象 | 客体虚拟地址 | 客体机器指令 |
+| 主要目标 | 获得物理地址及访问权限 | 生成宿主机可执行的代码 |
+| 相关缓存 | 软件 TLB | Translation Block（TB） |
+| 本次关注点 | 页表遍历与地址映射 | ECALL 翻译与异常处理 |
+
+软件 TLB 用于减少重复的地址转换操作，而 TB 用于缓存已经翻译的代码。两者作用不同，但共同支持 QEMU 对客体处理器的模拟执行。
 
 ---
 
@@ -1482,6 +3166,12 @@ TCG 指令翻译
 
 #### 3号成员：张旗庭 2413788
 
+通过本次实验，我对操作系统中进程的创建、复制、执行和退出过程有了更加完整的认识，进一步理解了进程控制块、虚拟地址空间和页表之间的关系。通过实现 COW 机制，我认识到操作系统不仅需要保证进程之间的资源隔离，还需要通过合理的资源共享和延迟复制策略，提高内存利用效率。
+
+通过 GDB 调试 fork 系统调用，我更加深入地理解了用户态与内核态的切换、系统调用参数传递、异常处理以及执行上下文的保存与恢复机制。
+
+本次实验仍有一些尚未深入涉及的知识点，例如实际操作系统中基于文件系统的用户程序加载、请求分页与页面置换机制、多核环境下的进程同步与调度，以及更加复杂的进程间通信机制。此外，本次 COW 实现相对简单，实际操作系统还需要考虑并发访问和更复杂的页面共享与回收问题，这些都是后续值得进一步学习的内容。
+
 ### 6.2 AI 协作开发的经验
 
 #### 1号成员：张懿鸾（2413669）
@@ -1501,3 +3191,9 @@ TCG 指令翻译
 #### 2号成员：张祎然 2412419
 
 #### 3号成员：张旗庭 2413788
+
+本次实验主要使用 ChatGPT 和 Codex 进行辅助开发。其中，Codex 在项目源码查找、函数调用关系分析和代码实现方面提供了很大的帮助，能够快速定位相关文件和函数，降低阅读大型项目源码的难度，提高开发效率。但 AI 生成代码并不意味着开发者已经掌握了相关知识，仍然需要主动阅读和理解代码，明确每个函数的作用及其实现原理，避免过度依赖 AI。
+
+在问题排查方面，Codex 也表现出了较高的效率。例如，在团队代码整合后的测试过程中，能够结合测试日志和项目源码快速定位可能存在问题的函数，分析错误产生的原因并提出修改方案，减少了人工逐步排查所需的时间。
+
+通过本次实验，我认识到 AI 更适合作为辅助开发和问题分析的工具，而代码的理解、实现方案的判断以及最终结果的验证，仍然需要开发者主动参与。
