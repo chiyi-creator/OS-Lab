@@ -107,7 +107,7 @@ alloc_proc(void)
     return proc;
 }
 
-//lab5 function2 YOUR CODE update alloc_proc
+//lab5 function2 2412419 update alloc_proc
 
 
 // set_proc_name - set the name of proc
@@ -251,7 +251,7 @@ find_proc(int pid)
     return NULL;
 }
 
-//lab5 function2 YOUR CODE update kernel_thread
+//lab5 function2 2412419 update kernel_thread
 
 
 // setup_kstack - alloc pages with size KSTACKPAGE as process kernel stack
@@ -599,7 +599,7 @@ copy_mm(uint32_t clone_flags, struct proc_struct *proc)
     return 0;
 }
 
-//lab5 function2 YOUR CODE
+//lab5 function2 2412419
 
 static void
 copy_thread(struct proc_struct *proc, uintptr_t stack, struct trapframe *tf)
