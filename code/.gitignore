@@ -1,0 +1,18 @@
+# Build outputs
+/obj/
+/bin/
+/build/
+
+# QEMU and GDB generated files
+/.gdb.in
+/.qemu.out
+
+# Code navigation generated files
+/cscope.files
+/cscope.in.out
+/cscope.out
+/cscope.po.out
+/tags
+
+# Generated hand-in archives
+/proj*-handin.tar.gz
