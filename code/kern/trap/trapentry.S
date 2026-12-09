@@ -76,6 +76,8 @@ __alltraps:
 
     #lab3:填写你在lab3中完成的代码
     # sp should be the same as before "jal trap"
+    mv a0, sp
+    jal trap
 
     .globl __trapret
 __trapret:
