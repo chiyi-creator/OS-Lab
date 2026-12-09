@@ -95,7 +95,7 @@ void print_regs(struct pushregs *gpr)
 
 extern struct mm_struct *check_mm_struct;
 
-//lab6 function1-2 YOUR CODE update interrupt_handler
+//lab6 function1-2 2413669 update interrupt_handler
 
 //lab3 function2 2412419
 
@@ -131,6 +131,11 @@ void interrupt_handler(struct trapframe *tf)
     case IRQ_S_TIMER:
         clock_set_next_event();
         ticks++;
+
+        if (current != NULL)
+        {
+            sched_class_proc_tick(current);
+        }
 
         if (ticks % TICK_NUM == 0)
         {

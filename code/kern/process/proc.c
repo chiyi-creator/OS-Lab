@@ -85,7 +85,7 @@ void switch_to(struct context *from, struct context *to);
 static void put_pgdir(struct mm_struct *mm);
 static int user_main(void *arg);
 
-//lab6 function1-1 YOUR CODE update alloc_proc 
+//lab6 function1-1 2413669 update alloc_proc 
 
 //lab4 function2 2413669
 
@@ -105,6 +105,13 @@ alloc_proc(void)
 
     list_init(&proc->list_link);
     list_init(&proc->hash_link);
+
+    proc->rq = NULL;
+    list_init(&proc->run_link);
+    proc->time_slice = 0;
+    skew_heap_init(&proc->lab6_run_pool);
+    proc->lab6_stride = 0;
+    proc->lab6_priority = 1;
 
     return proc;
 }
