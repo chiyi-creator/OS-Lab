@@ -1,4 +1,5 @@
 PROJ	:= lab6
+SCHED_POLICY ?= default_sched_class
 EMPTY	:=
 SPACE	:= $(EMPTY) $(EMPTY)
 SLASH	:= /
@@ -157,6 +158,7 @@ KSRCDIR		+= kern/init \
 			   kern/syscall
 
 KCFLAGS		+= $(addprefix -I,$(KINCLUDE))
+KCFLAGS		+= -DSCHED_POLICY=$(SCHED_POLICY)
 
 $(call add_files_cc,$(call listf_cc,$(KSRCDIR)),kernel,$(KCFLAGS))
 
