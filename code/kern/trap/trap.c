@@ -173,6 +173,79 @@ void kernel_execve_ret(struct trapframe *tf, uintptr_t kstacktop);
 
 //lab5 请补充你在lab5中的代码
 
+void exception_handler(struct trapframe *tf)
+{
+    switch (tf->cause)
+    {
+    case CAUSE_ILLEGAL_INSTRUCTION:
+        cprintf("Illegal instruction at 0x%016lx\n",
+                (unsigned long)tf->epc);
+        break;
+
+    case CAUSE_BREAKPOINT:
+        cprintf("Breakpoint at 0x%016lx\n",
+                (unsigned long)tf->epc);
+        break;
+
+    case CAUSE_USER_ECALL:
+        tf->epc += 4;
+        syscall();
+        return;
+
+    case CAUSE_LOAD_PAGE_FAULT:
+        if (trap_in_kernel(tf))
+        {
+            cprintf("Load page fault in kernel mode at 0x%016lx\n",
+                    (unsigned long)tf->epc);
+            print_trapframe(tf);
+            panic("unhandled kernel load page fault");
+        }
+        if (current == NULL)
+        {
+            print_trapframe(tf);
+            panic("user load page fault without current process");
+        }
+        cprintf("Unhandled user load page fault at 0x%016lx\n",
+                (unsigned long)tf->tval);
+        print_trapframe(tf);
+        do_exit(-E_FAULT);
+        panic("user load page fault exit returned");
+
+    case CAUSE_STORE_PAGE_FAULT:
+        if (trap_in_kernel(tf))
+        {
+            cprintf("Store page fault in kernel mode at 0x%016lx\n",
+                    (unsigned long)tf->epc);
+            print_trapframe(tf);
+            panic("unhandled kernel store page fault");
+        }
+        if (current == NULL || current->mm == NULL)
+        {
+            cprintf("Store page fault without a user address space\n");
+            print_trapframe(tf);
+            panic("unhandled user store page fault");
+        }
+        if (do_pgfault(current->mm, (uint32_t)tf->cause, tf->tval) != 0)
+        {
+            cprintf("do_pgfault failed for address 0x%016lx\n",
+                    (unsigned long)tf->tval);
+            print_trapframe(tf);
+            do_exit(-E_FAULT);
+            panic("store page fault exit returned");
+        }
+        return;
+
+    default:
+        print_trapframe(tf);
+        return;
+    }
+
+    /* Lab3 kernel text is readable; fetch only the first 16-bit parcel. */
+    uint16_t insn = *(const volatile uint16_t *)tf->epc;
+    /* For the target's 16/32-bit instructions, low bits 11 mean 4 bytes. */
+    tf->epc += (insn & 0x3) == 0x3 ? 4 : 2;
+}
+
 
 static inline void trap_dispatch(struct trapframe *tf)
 {

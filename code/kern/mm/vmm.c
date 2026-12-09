@@ -204,6 +204,38 @@ out:
 
 //lab5  请补充你在lab5中的代码
 
+int dup_mmap(struct mm_struct *to, struct mm_struct *from)
+{
+    assert(to != NULL && from != NULL && to != from);
+    assert(to->pgdir != NULL && from->pgdir != NULL);
+
+    int ret = 0;
+    lock_mm(from);
+    list_entry_t *list = &from->mmap_list;
+    for (list_entry_t *le = list_prev(list); le != list; le = list_prev(le))
+    {
+        struct vma_struct *src = le2vma(le, list_link);
+        struct vma_struct *vma =
+            vma_create(src->vm_start, src->vm_end, src->vm_flags);
+        if (vma == NULL)
+        {
+            ret = -E_NO_MEM;
+            break;
+        }
+
+        // Make partial mappings visible to exit_mmap on failure.
+        insert_vma_struct(to, vma);
+        ret = copy_range(to->pgdir, from->pgdir, vma->vm_start,
+                         vma->vm_end, 1);
+        if (ret != 0)
+        {
+            break;
+        }
+    }
+    unlock_mm(from);
+    return ret;
+}
+
 void exit_mmap(struct mm_struct *mm)
 {
     assert(mm != NULL && mm_count(mm) == 0);
@@ -219,6 +251,95 @@ void exit_mmap(struct mm_struct *mm)
         struct vma_struct *vma = le2vma(le, list_link);
         exit_range(pgdir, vma->vm_start, vma->vm_end);
     }
+}
+
+static bool
+valid_nonleaf_pte(pde_t entry)
+{
+    uintptr_t ppn = entry >> PTE_PPN_SHIFT;
+    return PTE_TABLE(entry) && ppn >= nbase && ppn < npage;
+}
+
+int
+do_pgfault(struct mm_struct *mm, uint32_t error_code, uintptr_t addr)
+{
+    if (mm == NULL || mm->pgdir == NULL ||
+        error_code != CAUSE_STORE_PAGE_FAULT)
+    {
+        return -E_INVAL;
+    }
+
+    int ret = -E_FAULT;
+    bool intr_flag;
+    local_intr_save(intr_flag);
+
+    if (!user_mem_check(mm, addr, 1, 1))
+    {
+        goto out;
+    }
+    uintptr_t va = ROUNDDOWN(addr, PGSIZE);
+    pde_t upper = mm->pgdir[PDX1(va)];
+    if (!valid_nonleaf_pte(upper))
+    {
+        goto out;
+    }
+    pde_t *middle = KADDR(PDE_ADDR(upper));
+    if (!valid_nonleaf_pte(middle[PDX0(va)]))
+    {
+        goto out;
+    }
+
+    pte_t *ptep = get_pte(mm->pgdir, va, 0);
+    if (ptep == NULL)
+    {
+        goto out;
+    }
+    pte_t old_pte = *ptep;
+    const pte_t required = PTE_V | PTE_U | PTE_R | PTE_COW;
+    uintptr_t ppn = old_pte >> PTE_PPN_SHIFT;
+    if ((old_pte & required) != required || (old_pte & PTE_W) ||
+        ppn < nbase || ppn >= npage)
+    {
+        goto out;
+    }
+
+    struct Page *old_page = pte2page(old_pte);
+    int refs = page_ref(old_page);
+    if (refs <= 0)
+    {
+        ret = -E_INVAL;
+        goto out;
+    }
+
+    uint32_t perm = old_pte & ((1UL << PTE_PPN_SHIFT) - 1);
+    perm = (perm | PTE_W) & ~PTE_COW;
+    if (refs == 1)
+    {
+        ret = page_insert(mm->pgdir, old_page, va, perm);
+        goto out;
+    }
+
+    struct Page *new_page = alloc_page();
+    if (new_page == NULL)
+    {
+        ret = -E_NO_MEM;
+        goto out;
+    }
+    memcpy(page2kva(new_page), page2kva(old_page), PGSIZE);
+    ret = page_insert(mm->pgdir, new_page, va, perm);
+    if (ret != 0)
+    {
+        free_page(new_page);
+    }
+    else if (perm & PTE_X)
+    {
+        // fence.i instruction encoding for toolchains without zifencei enabled.
+        asm volatile(".word 0x0000100f" ::: "memory");
+    }
+
+out:
+    local_intr_restore(intr_flag);
+    return ret;
 }
 
 bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len, bool writable)
