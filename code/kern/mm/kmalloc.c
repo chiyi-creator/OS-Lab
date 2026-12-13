@@ -207,12 +207,14 @@ static void slob_release_empty_pages(void)
 
 	for (;;)
 	{
-		slob_t *prev = &arena;
-		slob_t *cur = arena.next;
+		slob_t *prev;
+		slob_t *cur;
 		slob_t *victim = NULL;
 		unsigned long flags;
 
 		spin_lock_irqsave(&slob_lock, flags);
+		prev = &arena;
+		cur = arena.next;
 		while (cur != &arena)
 		{
 			if (cur->units == page_units &&
