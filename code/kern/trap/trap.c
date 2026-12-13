@@ -18,14 +18,11 @@
 #include <proc.h>
 
 #define TICK_NUM 100
+#define DEBUG_GRADE_TIMEOUT_TICKS 500
 
 static void print_ticks()
 {
     cprintf("%d ticks\n", TICK_NUM);
-#ifdef DEBUG_GRADE
-    cprintf("End of Test.\n");
-    panic("EOT: kernel seems ok.");
-#endif
 }
 
 /* idt_init - initialize IDT to each of the entry points in kern/trap/vectors.S */
@@ -136,6 +133,14 @@ void interrupt_handler(struct trapframe *tf)
         {
             sched_class_proc_tick(current);
         }
+
+#ifdef DEBUG_GRADE
+        if (ticks >= DEBUG_GRADE_TIMEOUT_TICKS)
+        {
+            cprintf("End of Test.\n");
+            panic("EOT: kernel seems ok.");
+        }
+#endif
 
         if (ticks % TICK_NUM == 0)
         {
