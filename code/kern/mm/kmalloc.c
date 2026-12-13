@@ -87,12 +87,18 @@ static void *__slob_get_free_pages(gfp_t gfp, int order)
 
 #define __slob_get_free_page(gfp) __slob_get_free_pages(gfp, 0)
 
-static inline void __slob_free_pages(unsigned long kva, int order)
+static inline void __slob_free_pages(void *kva, int order)
 {
 	free_pages(kva2page(kva), 1 << order);
 }
 
 static void slob_free(void *b, int size);
+
+static inline bool slob_same_page(slob_t *a, slob_t *b)
+{
+	const uintptr_t page_mask = ~((uintptr_t)PAGE_SIZE - 1);
+	return ((uintptr_t)a & page_mask) == ((uintptr_t)b & page_mask);
+}
 
 static void *slob_alloc(size_t size, gfp_t gfp, int align)
 {
@@ -172,7 +178,8 @@ static void slob_free(void *block, int size)
 		if (cur >= cur->next && (b > cur || b < cur->next))
 			break;
 
-	if (b + b->units == cur->next)
+	if (slob_same_page(b, cur->next) &&
+	    b + b->units == cur->next)
 	{
 		b->units += cur->next->units;
 		b->next = cur->next->next;
@@ -180,7 +187,8 @@ static void slob_free(void *block, int size)
 	else
 		b->next = cur->next;
 
-	if (cur + cur->units == b)
+	if (slob_same_page(cur, b) &&
+	    cur + cur->units == b)
 	{
 		cur->units += b->units;
 		cur->next = b->next;
@@ -191,6 +199,44 @@ static void slob_free(void *block, int size)
 	slobfree = cur;
 
 	spin_unlock_irqrestore(&slob_lock, flags);
+}
+
+static void slob_release_empty_pages(void)
+{
+	const int page_units = PAGE_SIZE / SLOB_UNIT;
+
+	for (;;)
+	{
+		slob_t *prev = &arena;
+		slob_t *cur = arena.next;
+		slob_t *victim = NULL;
+		unsigned long flags;
+
+		spin_lock_irqsave(&slob_lock, flags);
+		while (cur != &arena)
+		{
+			if (cur->units == page_units &&
+			    !((uintptr_t)cur & (PAGE_SIZE - 1)))
+			{
+				prev->next = cur->next;
+				if (slobfree == cur)
+				{
+					slobfree = prev;
+				}
+				victim = cur;
+				break;
+			}
+			prev = cur;
+			cur = cur->next;
+		}
+		spin_unlock_irqrestore(&slob_lock, flags);
+
+		if (victim == NULL)
+		{
+			break;
+		}
+		__slob_free_pages(victim, 0);
+	}
 }
 
 void slob_init(void)
@@ -254,6 +300,7 @@ static void *__kmalloc(size_t size, gfp_t gfp)
 	}
 
 	slob_free(bb, sizeof(bigblock_t));
+	slob_release_empty_pages();
 	return 0;
 }
 
@@ -281,8 +328,9 @@ void kfree(void *block)
 			{
 				*last = bb->next;
 				spin_unlock_irqrestore(&block_lock, flags);
-				__slob_free_pages((unsigned long)block, bb->order);
+				__slob_free_pages(block, bb->order);
 				slob_free(bb, sizeof(bigblock_t));
+				slob_release_empty_pages();
 				return;
 			}
 		}
@@ -290,6 +338,7 @@ void kfree(void *block)
 	}
 
 	slob_free((slob_t *)block - 1, 0);
+	slob_release_empty_pages();
 	return;
 }
 
