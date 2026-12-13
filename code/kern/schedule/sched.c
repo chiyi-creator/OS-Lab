@@ -6,6 +6,7 @@
 #include <assert.h>
 #include <default_sched.h>
 #include <sjf_sched.h>
+#include <priority_sched.h>
 
 #ifndef SCHED_POLICY
 #define SCHED_POLICY default_sched_class
