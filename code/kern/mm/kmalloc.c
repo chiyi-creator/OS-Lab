@@ -64,6 +64,9 @@ typedef struct slob_block slob_t;
 #define SLOB_UNIT sizeof(slob_t)
 #define SLOB_UNITS(size) (((size) + SLOB_UNIT - 1) / SLOB_UNIT)
 #define SLOB_ALIGN L1_CACHE_BYTES
+#define SLOB_PAGE_UNITS (PAGE_SIZE / SLOB_UNIT)
+#define SLOB_MAX_BLOCK_SIZE ((size_t)PAGE_SIZE - 1)
+#define SLOB_MAX_OBJECT_SIZE (SLOB_MAX_BLOCK_SIZE - SLOB_UNIT)
 
 struct bigblock
 {
@@ -76,6 +79,14 @@ typedef struct bigblock bigblock_t;
 static slob_t arena = {.next = &arena, .units = 1};
 static slob_t *slobfree = &arena;
 static bigblock_t *bigblocks;
+/*
+ * Capacity reserved by live public allocations:
+ * - small allocations use their allocated SLOB units, including the inline
+ *   block header and unit-rounding padding;
+ * - large allocations use their full physical page allocation;
+ * - internal bigblock_t bookkeeping nodes are not counted.
+ */
+static size_t slob_allocated_bytes;
 
 static void *__slob_get_free_pages(gfp_t gfp, int order)
 {
@@ -92,7 +103,26 @@ static inline void __slob_free_pages(void *kva, int order)
 	free_pages(kva2page(kva), 1 << order);
 }
 
-static void slob_free(void *b, int size);
+static inline size_t bigblock_capacity(int order)
+{
+	return (size_t)PAGE_SIZE << order;
+}
+
+static inline void slob_account_add(size_t bytes)
+{
+	assert(bytes > 0);
+	assert(slob_allocated_bytes <= (size_t)-1 - bytes);
+	slob_allocated_bytes += bytes;
+}
+
+static inline void slob_account_sub(size_t bytes)
+{
+	assert(bytes > 0);
+	assert(slob_allocated_bytes >= bytes);
+	slob_allocated_bytes -= bytes;
+}
+
+static void slob_free(void *b, int size, bool account);
 
 static inline bool slob_same_page(slob_t *a, slob_t *b)
 {
@@ -100,9 +130,22 @@ static inline bool slob_same_page(slob_t *a, slob_t *b)
 	return ((uintptr_t)a & page_mask) == ((uintptr_t)b & page_mask);
 }
 
-static void *slob_alloc(size_t size, gfp_t gfp, int align)
+static void *slob_alloc(size_t size, gfp_t gfp, int align, bool account)
 {
-	assert((size + SLOB_UNIT) < PAGE_SIZE);
+	/*
+	 * size is the total block size, including the caller-visible slob_t
+	 * header. Keep it below PAGE_SIZE so the growth path can insert a fresh
+	 * page and retry. Current callers use align = 0.
+	 */
+	assert(size > 0);
+	assert(size <= SLOB_MAX_BLOCK_SIZE);
+	assert(SLOB_UNITS(size) <= SLOB_PAGE_UNITS);
+	assert(align >= 0);
+	if (align > SLOB_UNIT)
+	{
+		assert(SLOB_UNITS(size) + SLOB_UNITS(align) - 1 <=
+		       SLOB_PAGE_UNITS);
+	}
 
 	slob_t *prev, *cur, *aligned = 0;
 	int delta = 0, units = SLOB_UNITS(size);
@@ -140,6 +183,10 @@ static void *slob_alloc(size_t size, gfp_t gfp, int align)
 			}
 
 			slobfree = prev;
+			if (account)
+			{
+				slob_account_add((size_t)units * SLOB_UNIT);
+			}
 			spin_unlock_irqrestore(&slob_lock, flags);
 			return cur;
 		}
@@ -154,14 +201,14 @@ static void *slob_alloc(size_t size, gfp_t gfp, int align)
 			if (!cur)
 				return 0;
 
-			slob_free(cur, PAGE_SIZE);
+			slob_free(cur, PAGE_SIZE, 0);
 			spin_lock_irqsave(&slob_lock, flags);
 			cur = slobfree;
 		}
 	}
 }
 
-static void slob_free(void *block, int size)
+static void slob_free(void *block, int size, bool account)
 {
 	slob_t *cur, *b = (slob_t *)block;
 	unsigned long flags;
@@ -174,6 +221,11 @@ static void slob_free(void *block, int size)
 
 	/* Find reinsertion point */
 	spin_lock_irqsave(&slob_lock, flags);
+	assert(b->units > 0);
+	if (account)
+	{
+		slob_account_sub((size_t)b->units * SLOB_UNIT);
+	}
 	for (cur = slobfree; !(b > cur && b < cur->next); cur = cur->next)
 		if (cur >= cur->next && (b > cur || b < cur->next))
 			break;
@@ -256,7 +308,12 @@ kmalloc_init(void)
 size_t
 slob_allocated(void)
 {
-	return 0;
+	size_t bytes;
+	bool intr_flag;
+	local_intr_save(intr_flag);
+	bytes = slob_allocated_bytes;
+	local_intr_restore(intr_flag);
+	return bytes;
 }
 
 size_t
@@ -287,20 +344,26 @@ static void *__kmalloc(size_t size, gfp_t gfp)
 	bigblock_t *bb;
 	unsigned long flags;
 
-	if (size < PAGE_SIZE - SLOB_UNIT)
+	/* Zero-sized objects have no payload and use the NULL allocation. */
+	if (size == 0)
 	{
-		m = slob_alloc(size + SLOB_UNIT, gfp, 0);
+		return NULL;
+	}
+
+	if (size <= SLOB_MAX_OBJECT_SIZE)
+	{
+		m = slob_alloc(size + SLOB_UNIT, gfp, 0, 1);
 		return m ? (void *)(m + 1) : 0;
 	}
 
-	bb = slob_alloc(sizeof(bigblock_t), gfp, 0);
+	bb = slob_alloc(sizeof(bigblock_t), gfp, 0, 0);
 	if (!bb)
 		return 0;
 
 	bb->order = find_order(size);
 	if (bb->order < 0)
 	{
-		slob_free(bb, sizeof(bigblock_t));
+		slob_free(bb, sizeof(bigblock_t), 0);
 		slob_release_empty_pages();
 		return 0;
 	}
@@ -309,13 +372,14 @@ static void *__kmalloc(size_t size, gfp_t gfp)
 	if (bb->pages)
 	{
 		spin_lock_irqsave(&block_lock, flags);
+		slob_account_add(bigblock_capacity(bb->order));
 		bb->next = bigblocks;
 		bigblocks = bb;
 		spin_unlock_irqrestore(&block_lock, flags);
 		return bb->pages;
 	}
 
-	slob_free(bb, sizeof(bigblock_t));
+	slob_free(bb, sizeof(bigblock_t), 0);
 	slob_release_empty_pages();
 	return 0;
 }
@@ -342,10 +406,11 @@ void kfree(void *block)
 		{
 			if (bb->pages == block)
 			{
+				slob_account_sub(bigblock_capacity(bb->order));
 				*last = bb->next;
 				spin_unlock_irqrestore(&block_lock, flags);
 				__slob_free_pages(block, bb->order);
-				slob_free(bb, sizeof(bigblock_t));
+				slob_free(bb, sizeof(bigblock_t), 0);
 				slob_release_empty_pages();
 				return;
 			}
@@ -353,7 +418,7 @@ void kfree(void *block)
 		spin_unlock_irqrestore(&block_lock, flags);
 	}
 
-	slob_free((slob_t *)block - 1, 0);
+	slob_free((slob_t *)block - 1, 0, 1);
 	slob_release_empty_pages();
 	return;
 }
@@ -373,7 +438,7 @@ unsigned int ksize(const void *block)
 			if (bb->pages == block)
 			{
 					spin_unlock_irqrestore(&block_lock, flags);
-				return PAGE_SIZE << bb->order;
+				return bigblock_capacity(bb->order);
 			}
 		spin_unlock_irqrestore(&block_lock, flags);
 	}
