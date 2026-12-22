@@ -202,7 +202,37 @@ out:
     return ret;
 }
 
-// LAB5:填写你在lab5中实现的代码
+int dup_mmap(struct mm_struct *to, struct mm_struct *from)
+{
+    assert(to != NULL && from != NULL && to != from);
+    assert(to->pgdir != NULL && from->pgdir != NULL);
+
+    int ret = 0;
+    lock_mm(from);
+    list_entry_t *list = &from->mmap_list;
+    for (list_entry_t *le = list_prev(list); le != list; le = list_prev(le))
+    {
+        struct vma_struct *src = le2vma(le, list_link);
+        struct vma_struct *vma =
+            vma_create(src->vm_start, src->vm_end, src->vm_flags);
+        if (vma == NULL)
+        {
+            ret = -E_NO_MEM;
+            break;
+        }
+
+        // Make partial mappings visible to exit_mmap on failure.
+        insert_vma_struct(to, vma);
+        ret = copy_range(to->pgdir, from->pgdir, vma->vm_start,
+                         vma->vm_end, 1);
+        if (ret != 0)
+        {
+            break;
+        }
+    }
+    unlock_mm(from);
+    return ret;
+}
 
 void exit_mmap(struct mm_struct *mm)
 {
@@ -221,24 +251,264 @@ void exit_mmap(struct mm_struct *mm)
     }
 }
 
-bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len, bool writable)
+static bool
+valid_nonleaf_pte(pde_t entry)
 {
-    if (!user_mem_check(mm, (uintptr_t)src, len, writable))
+    uintptr_t ppn = entry >> PTE_PPN_SHIFT;
+    return PTE_TABLE(entry) && ppn >= nbase && ppn < npage;
+}
+
+int
+do_pgfault(struct mm_struct *mm, uint_t error_code, uintptr_t addr)
+{
+    if (mm == NULL || mm->pgdir == NULL ||
+        error_code != CAUSE_STORE_PAGE_FAULT)
+    {
+        return -E_INVAL;
+    }
+
+    int ret = -E_FAULT;
+    bool intr_flag;
+    local_intr_save(intr_flag);
+
+    if (!user_mem_check(mm, addr, 1, 1))
+    {
+        goto out;
+    }
+    uintptr_t va = ROUNDDOWN(addr, PGSIZE);
+    pde_t upper = mm->pgdir[PDX1(va)];
+    if (!valid_nonleaf_pte(upper))
+    {
+        goto out;
+    }
+    pde_t *middle = KADDR(PDE_ADDR(upper));
+    if (!valid_nonleaf_pte(middle[PDX0(va)]))
+    {
+        goto out;
+    }
+
+    pte_t *ptep = get_pte(mm->pgdir, va, 0);
+    if (ptep == NULL)
+    {
+        goto out;
+    }
+    pte_t old_pte = *ptep;
+    const pte_t required = PTE_V | PTE_U | PTE_R | PTE_COW;
+    uintptr_t ppn = old_pte >> PTE_PPN_SHIFT;
+    if ((old_pte & required) != required || (old_pte & PTE_W) ||
+        ppn < nbase || ppn >= npage)
+    {
+        goto out;
+    }
+
+    struct Page *old_page = pte2page(old_pte);
+    int refs = page_ref(old_page);
+    if (refs <= 0)
+    {
+        ret = -E_INVAL;
+        goto out;
+    }
+
+    uint32_t perm = old_pte & ((1UL << PTE_PPN_SHIFT) - 1);
+    perm = (perm | PTE_W) & ~PTE_COW;
+    if (refs == 1)
+    {
+        ret = page_insert(mm->pgdir, old_page, va, perm);
+        goto out;
+    }
+
+    struct Page *new_page = alloc_page();
+    if (new_page == NULL)
+    {
+        ret = -E_NO_MEM;
+        goto out;
+    }
+    memcpy(page2kva(new_page), page2kva(old_page), PGSIZE);
+    ret = page_insert(mm->pgdir, new_page, va, perm);
+    if (ret != 0)
+    {
+        free_page(new_page);
+    }
+    else if (perm & PTE_X)
+    {
+        // fence.i instruction encoding for toolchains without zifencei enabled.
+        asm volatile(".word 0x0000100f" ::: "memory");
+    }
+
+out:
+    local_intr_restore(intr_flag);
+    return ret;
+}
+
+static bool
+user_copy_context_valid(struct mm_struct *mm)
+{
+    if (current == NULL || mm == NULL || current->mm != mm ||
+        mm->pgdir == NULL)
     {
         return 0;
     }
-    memcpy(dst, src, len);
+
+    uintptr_t root_va = (uintptr_t)mm->pgdir;
+    if (root_va < KERNBASE || root_va >= KERNTOP || PGOFF(root_va) != 0)
+    {
+        return 0;
+    }
+
+    uintptr_t root_pa = PADDR(mm->pgdir);
+    ppn_t root_ppn = PPN(root_pa);
+    uintptr_t satp_value = read_csr(satp);
+    return current->pgdir == root_pa &&
+           root_ppn >= nbase && root_ppn < npage &&
+           (satp_value & SATP64_MODE) ==
+               ((uintptr_t)SATP_MODE_SV39 << 60) &&
+           (satp_value & SATP64_PPN) == root_ppn &&
+           (read_csr(sstatus) & SSTATUS_SUM) != 0;
+}
+
+static bool
+user_pages_ready(struct mm_struct *mm, uintptr_t start, size_t len,
+                 bool resolve_write, bool *touches_exec)
+{
+    const pte_t user_read = PTE_V | PTE_U | PTE_R;
+    const pte_t access_mask =
+        user_read | (resolve_write ? (PTE_W | PTE_COW) : 0);
+    const pte_t required = user_read | (resolve_write ? PTE_W : 0);
+    uintptr_t end = start + len;
+
+    if (touches_exec != NULL)
+    {
+        *touches_exec = 0;
+    }
+
+    for (uintptr_t addr = start; addr < end;)
+    {
+        uintptr_t page_va = ROUNDDOWN(addr, PGSIZE);
+        pde_t upper_entry = mm->pgdir[PDX1(page_va)];
+        if (!valid_nonleaf_pte(upper_entry))
+        {
+            return 0;
+        }
+        pde_t *middle = KADDR(PDE_ADDR(upper_entry));
+        if (!valid_nonleaf_pte(middle[PDX0(page_va)]))
+        {
+            return 0;
+        }
+        pte_t *ptep = get_pte(mm->pgdir, page_va, 0);
+        if (ptep == NULL)
+        {
+            return 0;
+        }
+
+        pte_t leaf = *ptep;
+        ppn_t ppn = leaf >> PTE_PPN_SHIFT;
+        if (resolve_write && (leaf & PTE_COW))
+        {
+            if ((leaf & access_mask) != (user_read | PTE_COW) ||
+                ppn < nbase || ppn >= npage)
+            {
+                return 0;
+            }
+            if (do_pgfault(mm, CAUSE_STORE_PAGE_FAULT, addr) != 0)
+            {
+                return 0;
+            }
+            leaf = *ptep;
+            ppn = leaf >> PTE_PPN_SHIFT;
+        }
+
+        if ((leaf & access_mask) != required ||
+            ppn < nbase || ppn >= npage)
+        {
+            return 0;
+        }
+        if (touches_exec != NULL && (leaf & PTE_X))
+        {
+            *touches_exec = 1;
+        }
+        addr = page_va + PGSIZE;
+    }
     return 1;
+}
+
+bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len, bool writable)
+{
+    uintptr_t start = (uintptr_t)src;
+    uintptr_t lower = mm == NULL ? KERNBASE : USERBASE;
+    uintptr_t upper = mm == NULL ? KERNTOP : USERTOP;
+    if (dst == NULL || src == NULL || len == 0 ||
+        start < lower || start >= upper || len > upper - start)
+    {
+        return 0;
+    }
+
+    if (mm == NULL)
+    {
+        if (!user_mem_check(NULL, start, len, writable))
+        {
+            return 0;
+        }
+        memcpy(dst, src, len);
+        return 1;
+    }
+
+    bool intr_flag, success = 0;
+    local_intr_save(intr_flag);
+    if (!user_copy_context_valid(mm) ||
+        !user_mem_check(mm, start, len, writable) ||
+        !user_pages_ready(mm, start, len, 0, NULL))
+    {
+        goto out;
+    }
+    memcpy(dst, src, len);
+    success = 1;
+
+out:
+    local_intr_restore(intr_flag);
+    return success;
 }
 
 bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 {
-    if (!user_mem_check(mm, (uintptr_t)dst, len, 1))
+    uintptr_t start = (uintptr_t)dst;
+    uintptr_t lower = mm == NULL ? KERNBASE : USERBASE;
+    uintptr_t upper = mm == NULL ? KERNTOP : USERTOP;
+    if (dst == NULL || src == NULL || len == 0 ||
+        start < lower || start >= upper || len > upper - start)
     {
         return 0;
     }
+
+    if (mm == NULL)
+    {
+        if (!user_mem_check(NULL, start, len, 1))
+        {
+            return 0;
+        }
+        memcpy(dst, src, len);
+        return 1;
+    }
+
+    bool intr_flag, touches_exec = 0, success = 0;
+    local_intr_save(intr_flag);
+    if (!user_copy_context_valid(mm) ||
+        !user_mem_check(mm, start, len, 1) ||
+        !user_pages_ready(mm, start, len, 1, &touches_exec))
+    {
+        goto out;
+    }
+
     memcpy(dst, src, len);
-    return 1;
+    if (touches_exec)
+    {
+        // fence.i instruction encoding for toolchains without zifencei enabled.
+        asm volatile(".word 0x0000100f" ::: "memory");
+    }
+    success = 1;
+
+out:
+    local_intr_restore(intr_flag);
+    return success;
 }
 
 // vmm_init - initialize virtual memory management
