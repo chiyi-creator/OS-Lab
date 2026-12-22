@@ -6,6 +6,10 @@
 #include <assert.h>
 #include <default_sched.h>
 
+#ifndef SCHED_POLICY
+#define SCHED_POLICY default_sched_class
+#endif
+
 // the list of timer
 static list_entry_t timer_list;
 
@@ -46,7 +50,7 @@ void
 sched_init(void) {
     list_init(&timer_list);
 
-    sched_class = &default_sched_class;
+    sched_class = &SCHED_POLICY;
 
     rq = &__rq;
     rq->max_time_slice = MAX_TIME_SLICE;
