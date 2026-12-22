@@ -75,7 +75,33 @@ wakeup_proc(struct proc_struct *proc) {
     local_intr_restore(intr_flag);
 }
 
-// LAB4:填写你在lab4中实现的代码
+void
+schedule(void) {
+    bool intr_flag;
+    struct proc_struct *next;
+
+    local_intr_save(intr_flag);
+    current->need_resched = 0;
+
+    if (current->state == PROC_RUNNABLE) {
+        sched_class_enqueue(current);
+    }
+
+    next = sched_class_pick_next();
+    if (next != NULL) {
+        sched_class_dequeue(next);
+    }
+    else {
+        next = idleproc;
+    }
+
+    next->runs++;
+    if (next != current) {
+        proc_run(next);
+    }
+
+    local_intr_restore(intr_flag);
+}
 
 // add timer to timer_list
 void

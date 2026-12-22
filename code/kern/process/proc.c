@@ -1,5 +1,6 @@
 #include <proc.h>
 #include <kmalloc.h>
+#include <kmonitor.h>
 #include <string.h>
 #include <sync.h>
 #include <pmm.h>
@@ -81,8 +82,34 @@ static int nr_process = 0;
 void kernel_thread_entry(void);
 void forkrets(struct trapframe *tf);
 void switch_to(struct context *from, struct context *to);
+void check_sync(void);
 
-//LAB4:填写你在lab4中实现的代码
+static struct proc_struct *
+alloc_proc(void)
+{
+    struct proc_struct *proc = kmalloc(sizeof(struct proc_struct));
+    if (proc == NULL)
+    {
+        return NULL;
+    }
+
+    memset(proc, 0, sizeof(struct proc_struct));
+    proc->state = PROC_UNINIT;
+    proc->pid = -1;
+    proc->pgdir = boot_pgdir_pa;
+
+    list_init(&proc->list_link);
+    list_init(&proc->hash_link);
+
+    proc->rq = NULL;
+    list_init(&proc->run_link);
+    proc->time_slice = 0;
+    skew_heap_init(&proc->lab6_run_pool);
+    proc->lab6_stride = 0;
+    proc->lab6_priority = 1;
+
+    return proc;
+}
 
 //LAB5:填写你在lab5中实现的代码
 
@@ -270,6 +297,253 @@ static void
 put_pgdir(struct mm_struct *mm)
 {
     free_page(kva2page(mm->pgdir));
+}
+
+static int
+copy_mm(uint32_t clone_flags, struct proc_struct *proc)
+{
+    assert(current != NULL && proc != NULL);
+    assert(proc->mm == NULL);
+
+    struct mm_struct *parent_mm = current->mm;
+    if (parent_mm == NULL)
+    {
+        return 0;
+    }
+
+    struct mm_struct *mm = parent_mm;
+    if (!(clone_flags & CLONE_VM))
+    {
+        mm = mm_create();
+        if (mm == NULL)
+        {
+            return -E_NO_MEM;
+        }
+
+        int ret = setup_pgdir(mm);
+        if (ret != 0)
+        {
+            mm_destroy(mm);
+            return ret;
+        }
+        ret = dup_mmap(mm, parent_mm);
+        if (ret != 0)
+        {
+            exit_mmap(mm);
+            put_pgdir(mm);
+            mm_destroy(mm);
+            return ret;
+        }
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    mm_count_inc(mm);
+    proc->mm = mm;
+    proc->pgdir = PADDR(mm->pgdir);
+    local_intr_restore(intr_flag);
+    return 0;
+}
+
+static void
+copy_thread(struct proc_struct *proc, uintptr_t stack,
+            struct trapframe *tf)
+{
+    assert(proc != NULL && tf != NULL);
+    assert(proc->kstack != 0);
+
+    proc->tf = (struct trapframe *)(proc->kstack + KSTACKSIZE -
+                                   sizeof(struct trapframe));
+    *proc->tf = *tf;
+    proc->tf->gpr.a0 = 0;
+
+    if (stack == 0)
+    {
+        proc->tf->gpr.sp = (uintptr_t)proc->tf;
+    }
+    else
+    {
+        proc->tf->gpr.sp = stack;
+    }
+
+    proc->context.ra = (uintptr_t)forkret;
+    proc->context.sp = (uintptr_t)proc->tf;
+}
+
+int
+do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
+{
+    int ret = -E_NO_FREE_PROC;
+    struct proc_struct *proc = NULL;
+    bool intr_flag;
+
+    assert(current != NULL && tf != NULL);
+
+    if (nr_process >= MAX_PROCESS)
+    {
+        goto fork_out;
+    }
+
+    ret = -E_NO_MEM;
+    proc = alloc_proc();
+    if (proc == NULL)
+    {
+        goto fork_out;
+    }
+
+    proc->parent = current;
+
+    if ((ret = setup_kstack(proc)) != 0)
+    {
+        goto bad_fork_cleanup_proc;
+    }
+
+    if ((ret = copy_mm(clone_flags, proc)) != 0)
+    {
+        goto bad_fork_cleanup_kstack;
+    }
+
+    copy_thread(proc, stack, tf);
+
+    local_intr_save(intr_flag);
+    {
+        proc->pid = get_pid();
+        hash_proc(proc);
+        set_links(proc);
+
+        wakeup_proc(proc);
+        ret = proc->pid;
+    }
+    local_intr_restore(intr_flag);
+
+fork_out:
+    return ret;
+
+bad_fork_cleanup_kstack:
+    put_kstack(proc);
+
+bad_fork_cleanup_proc:
+    kfree(proc);
+    goto fork_out;
+}
+
+int
+kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
+{
+    struct trapframe tf;
+
+    memset(&tf, 0, sizeof(tf));
+    tf.gpr.s0 = (uintptr_t)fn;
+    tf.gpr.s1 = (uintptr_t)arg;
+    tf.status = (read_csr(sstatus) | SSTATUS_SPP | SSTATUS_SPIE) &
+                ~SSTATUS_SIE;
+    tf.epc = (uintptr_t)kernel_thread_entry;
+
+    return do_fork(clone_flags | CLONE_VM, 0, &tf);
+}
+
+static int
+init_main(void *arg)
+{
+    assert(current != NULL && current == initproc);
+    assert(idleproc != NULL && current->parent == idleproc);
+    assert(current->mm == NULL && current->pgdir == boot_pgdir_pa);
+    assert(nr_process == 2 && current->cptr == NULL);
+
+    cprintf("this initproc, pid = %d, name = \"%s\"\n",
+            current->pid, get_proc_name(current));
+    cprintf("To U: \"%s\".\n", (const char *)arg);
+    cprintf("To U: \"en.., Bye, Bye. :)\"\n");
+
+    // Lab5 user-process tests can be started here before synchronization checks.
+    check_sync();
+
+    intr_disable();
+    for (;;)
+    {
+        kmonitor(NULL);
+    }
+}
+
+void
+proc_init(void)
+{
+    static const char idle_name[PROC_NAME_LEN + 1] = "idle";
+    static const char init_name[PROC_NAME_LEN + 1] = "init";
+    int pid;
+
+    list_init(&proc_list);
+    for (int i = 0; i < HASH_LIST_SIZE; i++)
+    {
+        list_init(&hash_list[i]);
+    }
+    nr_process = 0;
+
+    idleproc = alloc_proc();
+    if (idleproc == NULL)
+    {
+        panic("alloc idleproc failed.\n");
+    }
+
+    idleproc->pid = 0;
+    idleproc->state = PROC_RUNNABLE;
+    idleproc->kstack = (uintptr_t)bootstack;
+    idleproc->need_resched = 1;
+    set_proc_name(idleproc, idle_name);
+
+    current = idleproc;
+    nr_process++;
+
+    pid = kernel_thread(init_main, "Hello world!!", 0);
+    if (pid <= 0)
+    {
+        panic("create initproc failed: %d.\n", pid);
+    }
+
+    initproc = find_proc(pid);
+    assert(initproc != NULL);
+    set_proc_name(initproc, init_name);
+
+    assert(current == idleproc);
+    assert(idleproc->pid == 0);
+    assert(initproc->pid == 1);
+    assert(initproc->parent == idleproc);
+    assert(initproc->state == PROC_RUNNABLE);
+    assert(nr_process == 2);
+}
+
+void
+proc_run(struct proc_struct *proc)
+{
+    if (proc == current)
+    {
+        return;
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+
+    struct proc_struct *prev = current;
+    current = proc;
+
+    write_csr(satp, 0x8000000000000000UL |
+                         (proc->pgdir >> RISCV_PGSHIFT));
+    flush_tlb();
+    switch_to(&prev->context, &proc->context);
+
+    local_intr_restore(intr_flag);
+}
+
+void
+cpu_idle(void)
+{
+    while (1)
+    {
+        if (current->need_resched)
+        {
+            schedule();
+        }
+    }
 }
 
 
