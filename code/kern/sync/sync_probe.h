@@ -6,6 +6,7 @@
 
 #define SYNC_PROBE_MAX_RESOURCES 16U
 #define SYNC_PROBE_MAX_CRITICAL_SECTIONS 16U
+#define SYNC_PROBE_CRITICAL_COUNTER_MAX 0x7FFFFFFFU
 #define WT_SYNC_PROBE 0x00000200U
 
 struct proc_struct;
@@ -44,6 +45,8 @@ typedef struct tracked_mutex {
  * - Names must stay valid and object storage must not be reused while the
  *   critical section is registered. Reinitializing an active object is
  *   rejected without changing its state.
+ * - total_entries saturates at SYNC_PROBE_CRITICAL_COUNTER_MAX instead of
+ *   wrapping after long-running repeated entries.
  * - Critical sections use a registry independent from tracked mutexes and
  *   sync_probe_init() does not bulk-reset it.
  */

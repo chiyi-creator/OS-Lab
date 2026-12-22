@@ -161,8 +161,11 @@ c1_run_critical_normal(void)
         return ret;
     }
 
-    if (tracked_critical_leave(&c1_critical_section) != -E_INVAL ||
-        !c1_critical_state(&c1_critical_section, -1, 0, 0))
+    int leave_inactive_ret =
+        tracked_critical_leave(&c1_critical_section);
+    int inactive_state_ok =
+        c1_critical_state(&c1_critical_section, -1, 0, 0);
+    if (leave_inactive_ret != -E_INVAL || !inactive_state_ok)
     {
         ok = 0;
     }
@@ -199,13 +202,19 @@ c1_run_critical_normal(void)
         tracked_critical_destroy(&c1_duplicate_critical);
         ok = 0;
     }
-    if (tracked_critical_leave(&c1_critical_section) != -E_INVAL ||
-        !c1_critical_state(&c1_critical_section, pid_a, 1, 1))
+    int wrong_leave_ret =
+        tracked_critical_leave(&c1_critical_section);
+    int active_state_ok =
+        c1_critical_state(&c1_critical_section, pid_a, 1, 1);
+    if (wrong_leave_ret != -E_INVAL || !active_state_ok)
     {
         ok = 0;
     }
-    if (tracked_critical_destroy(&c1_critical_section) != -E_BUSY ||
-        !c1_critical_state(&c1_critical_section, pid_a, 1, 1))
+    int destroy_active_ret =
+        tracked_critical_destroy(&c1_critical_section);
+    int destroy_state_ok =
+        c1_critical_state(&c1_critical_section, pid_a, 1, 1);
+    if (destroy_active_ret != -E_BUSY || !destroy_state_ok)
     {
         ok = 0;
     }
@@ -251,7 +260,9 @@ c1_run_critical_normal(void)
 
     down(&c1_cs_b_done);
     down(&c1_cs_a_done);
-    if (do_wait(pid_a, NULL) != 0 || do_wait(pid_b, NULL) != 0 ||
+    int wait_a = do_wait(pid_a, NULL);
+    int wait_b = do_wait(pid_b, NULL);
+    if (wait_a != 0 || wait_b != 0 ||
         c1_cs_a_leave_ret != 0 || c1_cs_a_unlock_ret != 0 ||
         c1_cs_b_leave_ret != 0 || c1_cs_b_unlock_ret != 0 ||
         tracked_mutex_owner_pid(&c1_critical_guard) != -1 ||
@@ -261,8 +272,11 @@ c1_run_critical_normal(void)
         ok = 0;
     }
 
-    if (tracked_critical_destroy(&c1_critical_section) != 0 ||
-        tracked_mutex_destroy(&c1_critical_guard) != 0)
+    if (tracked_critical_destroy(&c1_critical_section) != 0)
+    {
+        ok = 0;
+    }
+    if (tracked_mutex_destroy(&c1_critical_guard) != 0)
     {
         ok = 0;
     }
@@ -344,11 +358,15 @@ c1_run_critical_reentry(void)
     up(&c1_reentry_continue);
     int exit_code = 0;
     ret = do_wait(pid, &exit_code);
+    int destroy_ret = tracked_critical_destroy(&c1_critical_section);
     if (ret != 0)
     {
         return ret;
     }
-    tracked_critical_destroy(&c1_critical_section);
+    if (destroy_ret != 0)
+    {
+        return destroy_ret;
+    }
     return exit_code != 0 ? exit_code : -E_INVAL;
 }
 
@@ -447,13 +465,21 @@ c1_run_critical_overlap(void)
 
     int exit_code = 0;
     ret = do_wait(pid_b, &exit_code);
+    up(&c1_overlap_a_release);
+    int wait_a = do_wait(pid_a, NULL);
+    int destroy_ret = tracked_critical_destroy(&c1_critical_section);
     if (ret != 0)
     {
         return ret;
     }
-    up(&c1_overlap_a_release);
-    do_wait(pid_a, NULL);
-    tracked_critical_destroy(&c1_critical_section);
+    if (wait_a != 0)
+    {
+        return wait_a;
+    }
+    if (destroy_ret != 0)
+    {
+        return destroy_ret;
+    }
     return exit_code != 0 ? exit_code : -E_INVAL;
 }
 

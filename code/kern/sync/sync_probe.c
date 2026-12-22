@@ -728,8 +728,8 @@ tracked_critical_active_count(const tracked_critical_t *critical)
     local_intr_save(intr_flag);
     if (sync_probe_find_critical_slot_locked(critical) >= 0)
     {
-        count = critical->active_count > 0x7FFFFFFFU
-                    ? 0x7FFFFFFF
+        count = critical->active_count > SYNC_PROBE_CRITICAL_COUNTER_MAX
+                    ? (int)SYNC_PROBE_CRITICAL_COUNTER_MAX
                     : (int)critical->active_count;
     }
     local_intr_restore(intr_flag);
@@ -749,8 +749,8 @@ tracked_critical_total_entries(const tracked_critical_t *critical)
     local_intr_save(intr_flag);
     if (sync_probe_find_critical_slot_locked(critical) >= 0)
     {
-        entries = critical->total_entries > 0x7FFFFFFFU
-                      ? 0x7FFFFFFF
+        entries = critical->total_entries > SYNC_PROBE_CRITICAL_COUNTER_MAX
+                      ? (int)SYNC_PROBE_CRITICAL_COUNTER_MAX
                       : (int)critical->total_entries;
     }
     local_intr_restore(intr_flag);
@@ -806,7 +806,10 @@ tracked_critical_enter(tracked_critical_t *critical)
     {
         critical->owner = current;
         critical->active_count = 1;
-        critical->total_entries++;
+        if (critical->total_entries < SYNC_PROBE_CRITICAL_COUNTER_MAX)
+        {
+            critical->total_entries++;
+        }
         local_intr_restore(intr_flag);
         return 0;
     }
