@@ -54,7 +54,20 @@ typedef struct {
     int path_pids[SYNC_PROBE_MAX_PATH];
 } sync_probe_deadlock_report_t;
 
+typedef struct {
+    const char *name;
+    unsigned int id;
+    int owner_pid;
+    int entering_pid;
+    unsigned int active_before;
+    unsigned int active_if_admitted;
+    unsigned int total_entries;
+    int reentry;
+} sync_probe_critical_report_t;
+
 static tracked_mutex_t *sync_probe_resources[SYNC_PROBE_MAX_RESOURCES];
+static tracked_critical_t *
+    sync_probe_criticals[SYNC_PROBE_MAX_CRITICAL_SECTIONS];
 
 static int
 sync_probe_find_slot_locked(const tracked_mutex_t *mutex)
@@ -69,9 +82,27 @@ sync_probe_find_slot_locked(const tracked_mutex_t *mutex)
     return -1;
 }
 
+static int
+sync_probe_find_critical_slot_locked(const tracked_critical_t *critical)
+{
+    for (unsigned int i = 0; i < SYNC_PROBE_MAX_CRITICAL_SECTIONS; i++)
+    {
+        if (sync_probe_criticals[i] == critical)
+        {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
 void
 sync_probe_init(void)
 {
+    /*
+     * The tracked critical-section registry is intentionally independent and
+     * is never bulk-reset here, so an active critical section cannot be
+     * silently lost.
+     */
     bool intr_flag;
     local_intr_save(intr_flag);
     for (unsigned int i = 0; i < SYNC_PROBE_MAX_RESOURCES; i++)
@@ -579,6 +610,251 @@ tracked_mutex_unlock(tracked_mutex_t *mutex)
     }
 
 out:
+    local_intr_restore(intr_flag);
+    return ret;
+}
+
+int
+tracked_critical_init(tracked_critical_t *critical, const char *name)
+{
+    if (critical == NULL || name == NULL || name[0] == '\0')
+    {
+        return -E_INVAL;
+    }
+
+    bool intr_flag;
+    int slot = -1;
+    int ret = 0;
+    local_intr_save(intr_flag);
+    for (unsigned int i = 0; i < SYNC_PROBE_MAX_CRITICAL_SECTIONS; i++)
+    {
+        tracked_critical_t *registered = sync_probe_criticals[i];
+        if (registered == critical)
+        {
+            ret = -E_BUSY;
+            goto out;
+        }
+        if (registered != NULL && strcmp(registered->name, name) == 0)
+        {
+            ret = -E_EXISTS;
+            goto out;
+        }
+        if (registered == NULL && slot < 0)
+        {
+            slot = (int)i;
+        }
+    }
+    if (slot < 0)
+    {
+        ret = -E_NO_MEM;
+        goto out;
+    }
+
+    memset(critical, 0, sizeof(*critical));
+    critical->name = name;
+    critical->id = (unsigned int)slot + 1;
+    critical->registered = 1;
+    sync_probe_criticals[slot] = critical;
+
+out:
+    local_intr_restore(intr_flag);
+    return ret;
+}
+
+int
+tracked_critical_destroy(tracked_critical_t *critical)
+{
+    if (critical == NULL)
+    {
+        return -E_INVAL;
+    }
+
+    bool intr_flag;
+    int ret = 0;
+    local_intr_save(intr_flag);
+    int slot = sync_probe_find_critical_slot_locked(critical);
+    if (slot < 0)
+    {
+        ret = -E_INVAL;
+    }
+    else if (critical->owner != NULL || critical->active_count != 0)
+    {
+        ret = -E_BUSY;
+    }
+    else
+    {
+        sync_probe_criticals[slot] = NULL;
+        critical->name = NULL;
+        critical->id = 0;
+        critical->owner = NULL;
+        critical->active_count = 0;
+        critical->total_entries = 0;
+        critical->registered = 0;
+    }
+    local_intr_restore(intr_flag);
+    return ret;
+}
+
+int
+tracked_critical_owner_pid(const tracked_critical_t *critical)
+{
+    if (critical == NULL)
+    {
+        return -1;
+    }
+
+    bool intr_flag;
+    int pid = -1;
+    local_intr_save(intr_flag);
+    if (sync_probe_find_critical_slot_locked(critical) >= 0 &&
+        critical->owner != NULL)
+    {
+        pid = critical->owner->pid;
+    }
+    local_intr_restore(intr_flag);
+    return pid;
+}
+
+int
+tracked_critical_active_count(const tracked_critical_t *critical)
+{
+    if (critical == NULL)
+    {
+        return -E_INVAL;
+    }
+
+    bool intr_flag;
+    int count = -E_INVAL;
+    local_intr_save(intr_flag);
+    if (sync_probe_find_critical_slot_locked(critical) >= 0)
+    {
+        count = critical->active_count > 0x7FFFFFFFU
+                    ? 0x7FFFFFFF
+                    : (int)critical->active_count;
+    }
+    local_intr_restore(intr_flag);
+    return count;
+}
+
+int
+tracked_critical_total_entries(const tracked_critical_t *critical)
+{
+    if (critical == NULL)
+    {
+        return -E_INVAL;
+    }
+
+    bool intr_flag;
+    int entries = -E_INVAL;
+    local_intr_save(intr_flag);
+    if (sync_probe_find_critical_slot_locked(critical) >= 0)
+    {
+        entries = critical->total_entries > 0x7FFFFFFFU
+                      ? 0x7FFFFFFF
+                      : (int)critical->total_entries;
+    }
+    local_intr_restore(intr_flag);
+    return entries;
+}
+
+static void __noreturn
+sync_probe_enter_critical_monitor(const sync_probe_critical_report_t *report)
+{
+    if (report->reentry)
+    {
+        cprintf("[Challenge1] CRITICAL SECTION REENTRY DETECTED\n");
+    }
+    else
+    {
+        cprintf("[Challenge1] CRITICAL SECTION OVERLAP DETECTED\n");
+    }
+    cprintf("[Challenge1] Critical section: %s (id=%u)\n",
+            report->name, report->id);
+    cprintf("[Challenge1] Current owner PID = %d\n", report->owner_pid);
+    cprintf("[Challenge1] Entering PID = %d\n", report->entering_pid);
+    cprintf("[Challenge1] Active before = %u\n", report->active_before);
+    cprintf("[Challenge1] Active if admitted = %u\n",
+            report->active_if_admitted);
+    cprintf("[Challenge1] Successful entries = %u\n",
+            report->total_entries);
+
+    for (;;)
+    {
+        kmonitor(NULL);
+    }
+}
+
+int
+tracked_critical_enter(tracked_critical_t *critical)
+{
+    if (critical == NULL || current == NULL ||
+        !(read_csr(sstatus) & SSTATUS_SIE))
+    {
+        return -E_INVAL;
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    int slot = sync_probe_find_critical_slot_locked(critical);
+    if (slot < 0)
+    {
+        local_intr_restore(intr_flag);
+        return -E_INVAL;
+    }
+
+    if (critical->owner == NULL && critical->active_count == 0)
+    {
+        critical->owner = current;
+        critical->active_count = 1;
+        critical->total_entries++;
+        local_intr_restore(intr_flag);
+        return 0;
+    }
+
+    if (critical->owner == NULL || critical->active_count != 1)
+    {
+        local_intr_restore(intr_flag);
+        cprintf("[Challenge1] PROBE ERROR: inconsistent critical-section "
+                "state; entry rejected\n");
+        return -E_INVAL;
+    }
+
+    sync_probe_critical_report_t report = {
+        .name = critical->name,
+        .id = critical->id,
+        .owner_pid = critical->owner->pid,
+        .entering_pid = current->pid,
+        .active_before = critical->active_count,
+        .active_if_admitted = critical->active_count + 1,
+        .total_entries = critical->total_entries,
+        .reentry = critical->owner == current,
+    };
+    local_intr_restore(intr_flag);
+    sync_probe_enter_critical_monitor(&report);
+}
+
+int
+tracked_critical_leave(tracked_critical_t *critical)
+{
+    if (critical == NULL || current == NULL)
+    {
+        return -E_INVAL;
+    }
+
+    bool intr_flag;
+    int ret = 0;
+    local_intr_save(intr_flag);
+    if (sync_probe_find_critical_slot_locked(critical) < 0 ||
+        critical->owner == NULL || critical->active_count != 1 ||
+        critical->owner != current)
+    {
+        ret = -E_INVAL;
+    }
+    else
+    {
+        critical->owner = NULL;
+        critical->active_count = 0;
+    }
     local_intr_restore(intr_flag);
     return ret;
 }

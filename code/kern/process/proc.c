@@ -666,7 +666,11 @@ init_main(void *arg)
     size_t heap_before = kallocated();
 
 #if LAB7_C1_TEST != 0
+#if LAB7_C1_TEST >= 4 && LAB7_C1_TEST <= 6
+    int probe_ret = check_critical_run(LAB7_C1_TEST);
+#else
     int probe_ret = check_deadlock_run(LAB7_C1_TEST);
+#endif
     if (probe_ret != 0)
     {
         cprintf("[Challenge1] test mode %d returned error %d\n",
