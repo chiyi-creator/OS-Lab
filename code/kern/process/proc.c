@@ -13,6 +13,15 @@
 #include <stdlib.h>
 #include <assert.h>
 #include <unistd.h>
+#include <sync_probe.h>
+
+#ifndef LAB7_C1_TEST
+#define LAB7_C1_TEST 0
+#endif
+
+#if defined(DEBUG_GRADE) && LAB7_C1_TEST != 0
+#error "LAB7_C1_TEST must be disabled in DEBUG_GRADE builds"
+#endif
 
 /* ------------- process/thread mechanism design&implementation -------------
 (an simplified Linux process/thread mechanism )
@@ -655,6 +664,33 @@ init_main(void *arg)
 
     size_t free_pages_before = nr_free_pages();
     size_t heap_before = kallocated();
+
+#if LAB7_C1_TEST != 0
+    int probe_ret = check_deadlock_run(LAB7_C1_TEST);
+    if (probe_ret != 0)
+    {
+        cprintf("[Challenge1] test mode %d returned error %d\n",
+                LAB7_C1_TEST, probe_ret);
+    }
+    else
+    {
+        assert(initproc->cptr == NULL && nr_process == 2);
+        assert(list_next(&proc_list) == &initproc->list_link &&
+               list_prev(&proc_list) == &initproc->list_link);
+        if (nr_free_pages() != free_pages_before ||
+            kallocated() != heap_before)
+        {
+            panic("init_main: resources leaked after Challenge 1 test");
+        }
+        cprintf("[Challenge1] test mode %d resources reclaimed: "
+                "free pages %lu -> %lu, allocated bytes %lu -> %lu\n",
+                LAB7_C1_TEST,
+                (unsigned long)free_pages_before,
+                (unsigned long)nr_free_pages(),
+                (unsigned long)heap_before,
+                (unsigned long)kallocated());
+    }
+#else
     int child_pid = kernel_thread(user_main, NULL, 0);
     if (child_pid <= 0)
     {
@@ -703,6 +739,7 @@ init_main(void *arg)
     {
         panic("init_main: resources leaked after synchronization tests");
     }
+#endif
 
     intr_disable();
     for (;;)
