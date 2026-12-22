@@ -17,15 +17,11 @@
 #include <sbi.h>
 #include <proc.h>
 
-#define TICK_NUM 2
+#define TICK_NUM 100
 
-static void print_ticks()
+static void print_ticks(void)
 {
     cprintf("%d ticks\n", TICK_NUM);
-#ifdef DEBUG_GRADE
-    cprintf("End of Test.\n");
-    panic("EOT: kernel seems ok.");
-#endif
 }
 
 /* idt_init - initialize IDT to each of the entry points in kern/trap/vectors.S */
@@ -95,7 +91,65 @@ void print_regs(struct pushregs *gpr)
 
 extern struct mm_struct *check_mm_struct;
 
-// lab3:填写你在lab3中实现的代码
+void interrupt_handler(struct trapframe *tf)
+{
+    uintptr_t cause = tf->cause & ~((uintptr_t)1 << 63);
+
+    switch (cause)
+    {
+    case IRQ_U_SOFT:
+        cprintf("User software interrupt\n");
+        break;
+
+    case IRQ_S_SOFT:
+        cprintf("Supervisor software interrupt\n");
+        break;
+
+    case IRQ_M_SOFT:
+        cprintf("Machine software interrupt\n");
+        break;
+
+    case IRQ_U_TIMER:
+        cprintf("User timer interrupt\n");
+        break;
+
+    case IRQ_S_TIMER:
+        clock_set_next_event();
+        ticks++;
+        if (current != NULL)
+        {
+            run_timer_list();
+        }
+        if (ticks % TICK_NUM == 0)
+        {
+            print_ticks();
+        }
+        break;
+
+    case IRQ_M_TIMER:
+        cprintf("Machine timer interrupt\n");
+        break;
+
+    case IRQ_U_EXT:
+        cprintf("User external interrupt\n");
+        break;
+
+    case IRQ_S_EXT:
+        cprintf("Supervisor external interrupt\n");
+        break;
+
+    case IRQ_M_EXT:
+        cprintf("Machine external interrupt\n");
+        break;
+
+    default:
+        cprintf("Unknown interrupt: cause %lu\n",
+                (unsigned long)cause);
+        print_trapframe(tf);
+        break;
+    }
+}
+
 void kernel_execve_ret(struct trapframe *tf, uintptr_t kstacktop);
 
 // LAB5:填写你在lab5中实现的代码

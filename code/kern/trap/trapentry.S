@@ -74,8 +74,10 @@ _save_context:
 __alltraps:
     SAVE_ALL
 
-    #lab3:填写你在lab3中实现的代码
+    # call trap(tf), where tf is the trapframe saved above
     # sp should be the same as before "jal trap"
+    mv a0, sp
+    jal trap
 
     .globl __trapret
 __trapret:
