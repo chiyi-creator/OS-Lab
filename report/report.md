@@ -7,22 +7,19 @@
 | **实验名称** | 操作系统实验六：进程调度（Lab6） |
 | **小组成员** | 2413669-张懿鸾（1号）、2412419-张祎然（2号）、2413788-张旗庭（3号） |
 | **代码仓库** | [chiyi-creator/OS-Lab](https://github.com/chiyi-creator/OS-Lab/tree/lab6) |
-| **验证版本** | lab6 分支 |
+| **代码版本** | `lab6` 分支，公共修复整合至 [0e418ac](https://github.com/chiyi-creator/OS-Lab/commit/0e418ac) |
 
-### 小组分工
+本实验在同一套进程管理和时钟中断机制下实现了五种调度策略。小组整合后的教师评分为 **60/60**。我们用 `sjf.c` 观察时间片抢占与主动让出的区别，再用固定工作量的 `sched_benchmark.c` 比较响应时间、等待时间和 CPU 份额。
 
-| 成员 | 负责的练习/模块 | 实际完成情况 |
-|------|----------------|--------------|
-| 2413669-张懿鸾（1号） | 功能模块一：调度框架；Challenge 1：非抢占式 SJF；公共问题修复与集成测试；报告整合 | 已实现并推送；历史 QEMU 验证及官方评分通过 |
-| 2412419-张祎然（2号） | 功能模块二：Round-Robin（RR）调度算法；FCFS 扩展调度算法 | RR、FCFS 调度类已实现并推送；个人测试与分析待本人补充 |
-| 2413788-张旗庭（3号） | 功能模块三：Stride 调度算法；固定优先级扩展调度算法；调度算法对比测试程序 | Stride、固定优先级调度类及测试程序已实现并推送；个人测试与分析已经补充并推送 |
+### 小组分工与报告索引
 
-### 实验报告分工
+| 成员 | 实现与验证 | 报告章节 | 开发记录 |
+|------|------------|----------|----------|
+| 1 号 · 张懿鸾 · 2413669 | 恢复 Lab2～Lab5、完善通用调度框架、实现非抢占式 SJF，负责公共修复、集成回归与报告统筹 | [4.1](#41-功能模块一完善进程调度框架)、[4.4.1](#441-非抢占式-sjf-调度算法)、[4.5](#45-公共问题修复与集成验证) | [成员 A](prompt.md#2413669-张懿鸾) |
+| 2 号 · 张祎然 · 2412419 | 实现 RR 和非抢占式 FCFS，完成对象编译、整核链接与三轮调度行为对照 | [4.2](#42-功能模块二round-robinrr调度算法)、[4.4.2](#442-非抢占式-fcfs-调度算法) | [成员 B](prompt.md#2412419-张祎然) |
+| 3 号 · 张旗庭 · 2413788 | 实现 Stride 和固定优先级调度，验证权重分配与抢占，编写并运行五种策略的统一测试 | [4.3](#43-功能模块三stride-调度算法)、[4.4.3](#443-抢占式固定优先级调度算法)、[4.6](#46-五种调度算法的定量比较) | [成员 C](prompt.md#2413788-张旗庭) |
 
-- **1号（2413669-张懿鸾）：** 实验整体逻辑分析、4.1 调度框架、4.4.1 SJF、4.5 公共问题排查与修复、5.1 个人测试与验证、个人实验总结，以及全组报告整合。
-- **2号（2412419-张祎然）：** 4.2 RR、4.4.2 FCFS、5.2 个人测试与验证、个人实验总结。
-- **3号（2413788-张旗庭）：** 4.3 Stride、4.4.3 固定优先级、5.3 个人测试与验证、个人实验总结。
-- **三人共同完成：** 确认实验环境与 AI 使用情况、综合验证不同调度算法、检查报告与代码的一致性。
+第三章说明共同的调用流程。第五章按成员分别记录对操作系统的理解和 AI 协作经验。
 
 ---
 
@@ -40,6 +37,16 @@
 
 ### 2.1 软硬件环境
 
+三人均使用 QEMU 4.1.1 模拟 RISC-V 64 位单核环境。各自的宿主系统和测试方式如下表所示。
+
+| 成员 | 系统及工具 | 验证范围 |
+|------|------------|----------|
+| 张懿鸾 | Windows + WSL2，Ubuntu 24.04.5 LTS，`riscv64-unknown-elf-gcc` 13.2.0 | 调度框架、SJF、官方评分与内存回收回归 |
+| 张祎然 | Windows + WSL，Ubuntu 22.04 | 使用临时补充低地址启动映射的镜像副本对照 RR 和 FCFS，详见 4.2.4 |
+| 张旗庭 | WSL，Ubuntu 24.04，SiFive GCC-Metal 10.2.0 | Stride、固定优先级、官方评分和五种策略的统一测试 |
+
+以下是成员 A 进行集成调试和评分时使用的具体配置。
+
 | 项目 | 版本或配置 |
 |------|------------|
 | 操作系统/WSL 环境 | Windows + WSL2，Ubuntu 24.04.5 LTS |
@@ -50,21 +57,21 @@
 | RISC-V GDB | `riscv64-unknown-elf-gdb` 15.1；通过 QEMU GDB stub 调试模拟 RISC-V CPU，目标架构设置为 `riscv:rv64` |
 | 其他工具 | GNU Make 4.3、Git 2.43.0、RISC-V GNU Binutils 2.42、Python 3、bc |
 
-以上配置沿用本组前序实验环境。Lab6 官方评分继续使用此前的 GDB wrapper 显式指定 RISC-V 64 位架构，避免调试器采用错误架构。
+成员 A 在评分时通过 GDB wrapper 显式指定 RISC-V 64 位架构。下文中的源码路径以 `code/` 为基准，构建命令如未指定 `-C code`，均在该目录执行。
 
 ### 2.2 AI 工具使用情况
 
 | 成员 | AI 编程工具/使用入口 | 底层模型及版本 | 主要用途 |
 |------|--------------------|----------------|----------|
 | 2413669-张懿鸾 | Codex（VS Code）+ ChatGPT | Codex 使用 DeepSeek 后端（Deepseek-Flash）；ChatGPT 参与需求分析、代码审查及报告整理 | 分析实验框架及接口；辅助实现调度框架与 SJF；定位评分超时及 SLOB 回收问题；构建与测试分析、代码审查和实验报告整理 |
-| 2412419-张祎然 | [待本人填写] | [待本人填写] | [待本人填写] |
+| 2412419-张祎然 | OpenAI Codex（桌面端） | GPT-6（报告整理），编码阶段未单独记录模型版本 | 梳理调度接口、提供待填框架、审查本人编写的 RR 和 FCFS 代码，协助分析编译与 QEMU 输出、整理实验记录 |
 | 2413788-张旗庭 | ChatGPT + Codex（VS Code 扩展） | GPT-6.2 Sol | 实验需求分析、项目结构与依赖关系梳理、Stride 与固定优先级调度算法实现、功能与边界测试、五种调度算法定量比较、问题排查等 |
 
 ---
 
 ## 三、实验整体逻辑分析
 
-### 3.1 本章节的逻辑主线
+### 3.1 从调度请求到进程切换
 
 前几次实验逐步解决了物理内存管理、虚拟内存管理、异常与中断处理、进程创建和上下文切换，以及用户程序装载与系统调用等问题。Lab6 在这些机制已经能够工作的基础上，进一步解决多个可运行进程如何共享同一个 CPU 的问题。
 
@@ -102,6 +109,7 @@ flowchart TD
 | FCFS | `kern/schedule/fcfs_sched.c` | 按进程入队顺序选择进程，不因时钟节拍产生抢占 |
 | 固定优先级 | `kern/schedule/priority_sched.c`、`user/priority_fixed.c` | 优先调度高优先级进程，同优先级按时间片轮转；高优先级就绪时请求重新调度 |
 | 集成及回归 | `Makefile`、`kern/trap/trap.c`、`kern/mm/kmalloc.c` | 编译期选择调度器；修正评分超时、SLOB 空闲页归还及链表遍历保护问题 |
+| 统一对比 | `user/sched_benchmark.c` | 在五组固定工作量负载下比较五种策略，结合临时内核记录统计响应、等待和切换 |
 
 所有算法共用同一套调度类接口。修改 `SCHED_POLICY` 并重新编译即可使用不同的算法，无需修改通用 `schedule()` 的流程。本实验仅使用单 CPU 运行队列，未实现多核间的负载均衡和进程迁移。
 
@@ -197,7 +205,7 @@ if (current != NULL)
 }
 ```
 
-时钟中断为调度器提供周期性的执行机会。RR 和 Stride 在自己的 `proc_tick()` 中减少时间片，并在时间片用完时将 `need_resched` 设置为 1；SJF 则只记录本轮 CPU Burst 经历的节拍；FCFS 不因时钟节拍发起抢占。
+时钟中断为调度器提供周期性的执行机会。RR 和 Stride 逐 tick 扣减时间片，耗尽时请求调度。固定优先级策略还会检查队首是否有优先级更高的进程。SJF 只记录本轮 CPU Burst 的节拍数，FCFS 保留空回调。
 
 `sched_class_proc_tick()` 区分普通进程与 idle 进程：
 
@@ -320,7 +328,439 @@ stateDiagram-v2
 
 **负责人：2412419-张祎然**
 
-> 待负责人填写：任务要求与 AI prompt；运行队列及时间片设计；RR 的 init/enqueue/dequeue/pick_next/proc_tick 实现；遇到的问题与修复；与操作系统理论的关联。
+#### 4.2.1 任务要求与实现规范
+
+在第 4.1 节的通用调度框架中，`schedule()` 已经确定了当前进程何时重新排队、下一个进程何时出队以及何时切换上下文。我负责的 Round Robin（RR，时间片轮转）用先进先出的队列确定就绪进程获得 CPU 的顺序，用每个进程的剩余时间片决定何时提出下一次调度请求。
+
+开始实验时，我在 `f147285` 版本中看到 [default_sched.h](../code/kern/schedule/default_sched.h) 已经声明了 `default_sched_class`，而 [default_sched.c](../code/kern/schedule/default_sched.c) 仅有头文件和课程标记。因此我把五个回调与调度类对象放在原文件中，保留 `//lab6 function2 2412419` 标记。RR 与 FCFS 的实现对应同一次[代码提交 8e9448d](https://github.com/chiyi-creator/OS-Lab/commit/8e9448d848771b4c0584f92591fb6361fcd32fe9)。
+
+**（1）实现前的约定**
+
+| 需要确认的问题 | 本项目采用的规则 | 违反规则的后果 |
+|---|---|---|
+| 就绪进程的顺序 | 新就绪或重新就绪的进程进入队尾，每次选择队首 | 若每次都插在队首，刚用完时间片的进程可能立即再次被选中 |
+| 时间片由谁管理 | 每个进程保存自己的余量，队列给出上限 | 每次入队都重置会让提前让出的进程丢失原有记账信息 |
+| 何时摘链 | `pick_next` 只返回候选者，`schedule()` 随后调用 `dequeue` | 两处都摘链会导致重复删除和计数错误 |
+| 何时切换 | tick 回调更新余量并提出请求，通用框架决定切换时机 | 直接在回调内调度会绕过已有的中断返回检查 |
+| 没有普通进程时怎么办 | 空队列返回 `NULL`，由通用框架选择 `idleproc` | 将 idle 放进普通队列会使它参与轮转并干扰计数 |
+
+**（2）提示词与实现过程**
+
+我先让 AI 只读对照 `sched.c`、`proc.c`、`trap.c` 和测试注入脚本，再要求一次列出五个函数及调度类的待填框架。我完成 TODO 1～24 并保存后，才让 AI 对照工作区源码审查。下面两条要求直接影响了我的实现，完整提示词及阶段记录见[成员 B 的开发记录](prompt.md#2412419-张祎然)。
+
+> 特别结合本项目 list.h 的实际接口，说明哪个接口是队尾插入，避免误用 list_add 造成队首插入。
+
+> 结合实际测试方式，不额外增加 proc == current 等与现有独立测试不兼容的前提。
+
+第一条要求决定了链表插入的位置。第二条要求来自评分程序的调用方式，它用局部构造的 PCB 检查回调。只有把这两种调用场景都读清楚，才能确定哪些条件应该用断言保护。
+
+#### 4.2.2 运行队列、进程状态与时间片
+
+**（1）谁在链表里**
+
+[proc.h](../code/kern/process/proc.h#L57) 为同一个 PCB 提供了不同的链表节点。`list_link` 用于全局进程管理，`run_link` 用于 RR 和 FCFS 的就绪队列。一个进程阻塞后，内核还要能查到它，等待唤醒时却不能把它选出来执行。两个节点可以分别维护这两种关系。
+
+以 P1 正在运行、P2 和 P3 正在等待为例，`rq->run_list` 是哨兵节点。下面用 H 表示哨兵，方括号内只列出真正排队的进程。
+
+```text
+current = P1             P1.rq = NULL          P1.run_link 自环
+就绪队列 [P2, P3]        P2.rq = P3.rq = rq     rq->proc_num = 2
+
+向后遍历    H.next → P2.run_link → P3.run_link → H
+向前遍历    H.prev → P3.run_link → P2.run_link → H
+```
+
+P1、P2、P3 的 `state` 都可以是 `PROC_RUNNABLE`。我在检查入队和出队时，额外核对以下三项关系。
+
+- 对于排队的普通进程，`proc->rq` 指向所属队列，`run_link` 接入该队列且只出现一次。
+- 对于刚出队的进程，`proc->rq == NULL`，节点的前驱和后继重新指向自身。进程的剩余时间片随 PCB 保留。
+- `proc_num` 统计队列中的 PCB 个数，不包含哨兵和已经取出的当前进程。队列为空时，`run_list.next` 和 `run_list.prev` 都指向哨兵自身。
+
+**（2）一个时间片有多长**
+
+[sched.h](../code/kern/schedule/sched.h#L8) 定义 `MAX_TIME_SLICE` 为 5。[clock.c](../code/kern/driver/clock.c#L28) 按每秒约 100 个节拍设置定时器，[sys_gettime()](../code/kern/syscall/syscall.c#L176) 返回 `ticks * 10`。在这组配置下，一个完整时间片约为 $5 \times 10 = 50\ \mathrm{ms}$。代码使用队列中的 `max_time_slice`，因此调度框架可以传入其他正值。
+
+设队列上限为 $Q$，进程入队前还剩 $s$ 个 tick。入队后给它的时间片为
+
+$$
+s_{\mathrm{in}} =
+\begin{cases}
+s, & 0 < s \leq Q,\\
+Q, & s \leq 0 \text{ 或 } s > Q.
+\end{cases}
+$$
+
+当 $Q=5$ 时，新进程初始值为 0，首次入队得到 5。进程运行 2 个 tick 后主动让出 CPU，再次入队仍有 3 个 tick。若恰好用完时间片，下一次入队则重新得到 5。负数和超出上限的值也在入队时统一纠正。
+
+#### 4.2.3 五个核心函数与调度类定义
+
+以下代码取自 [default_sched.c](../code/kern/schedule/default_sched.c)，按调用职责说明各个函数。
+
+##### （1）RR_init() 初始化空队列
+
+```c
+static void
+RR_init(struct run_queue *rq)
+{
+    assert(rq != NULL);
+    list_init(&rq->run_list);
+    rq->proc_num = 0;
+    rq->lab6_run_pool = NULL;
+
+    if (rq->max_time_slice <= 0)
+    {
+        rq->max_time_slice = MAX_TIME_SLICE;
+    }
+}
+```
+
+正常启动时，[sched_init()](../code/kern/schedule/sched.c#L57) 会先给 `rq->max_time_slice` 赋值，再调用调度类的 `init`。但是 [test_lab6_rr_scheduler()](../code/tools/test_lab6.c#L14) 使用局部变量 `test_rq`，先将其清零再直接调用 `init`。只依赖前一条路径会使独立测试中的时间片上限一直为 0。这里对非正值补充默认配置，同时保留调用者已经设置的正值。
+
+`list_init` 将哨兵设成自环。RR 不使用斜堆，因此清空 `lab6_run_pool`，使同一结构体中的未使用字段也有确定的初值。
+
+##### （2）RR_enqueue() 尾插并处理剩余时间片
+
+```c
+static void
+RR_enqueue(struct run_queue *rq, struct proc_struct *proc)
+{
+    assert(rq != NULL && proc != NULL && proc != idleproc);
+    assert(rq->max_time_slice > 0);
+    assert(proc->rq == NULL);
+    assert(list_empty(&proc->run_link));
+
+    if (proc->time_slice <= 0 || proc->time_slice > rq->max_time_slice)
+    {
+        proc->time_slice = rq->max_time_slice;
+    }
+
+    list_add_before(&rq->run_list, &proc->run_link);
+    proc->rq = rq;
+    rq->proc_num++;
+}
+```
+
+[libs/list.h](../code/libs/list.h#L54) 中的 `list_add` 调用 `list_add_after`。如果以哨兵为第一个参数，插入位置就在原队首之前。`list_add_before(&rq->run_list, ...)` 则把节点接到原队尾和哨兵之间。假设当前为 [P2, P3]，重新加入 P1 后应为 [P2, P3, P1]。两种接口在空队列上看不出区别，至少需要两个不同的进程才能检验插入方向。
+
+进程已经在其他队列时，`proc->rq == NULL` 不成立。即使归属字段被误清空，只要节点仍挂在正常链表上，`list_empty` 检查也会失败。两项检查都发生在修改时间片、链表和计数之前。通用入队函数已过滤 `idleproc`，这里保留断言用于检查调用是否符合约定。
+
+##### （3）RR_dequeue() 摘链并恢复节点
+
+```c
+static void
+RR_dequeue(struct run_queue *rq, struct proc_struct *proc)
+{
+    assert(rq != NULL && proc != NULL);
+    assert(proc->rq == rq);
+    assert(!list_empty(&proc->run_link));
+    assert(rq->proc_num > 0);
+
+    list_del_init(&proc->run_link);
+    proc->rq = NULL;
+    rq->proc_num--;
+}
+```
+
+归属检查用于拒绝从错误的队列中删除节点，非空节点检查用于确认进程仍处于挂链状态。`proc_num` 是无符号整数，在 0 上递减会回绕成一个很大的正数，因此先检查它大于 0。
+
+[list_del_init()](../code/libs/list.h#L103) 先把相邻节点重新连接，再通过 `list_init` 恢复被删除节点的自环。若只调用 `list_del`，旧节点还保留原有指针，下一次入队时就可能无法通过节点检查。出队不改 `time_slice`，因为该进程接下来需要带着这份余量运行。
+
+##### （4）RR_pick_next() 从队首找到 PCB
+
+```c
+static struct proc_struct *
+RR_pick_next(struct run_queue *rq)
+{
+    assert(rq != NULL);
+
+    if (list_empty(&rq->run_list))
+    {
+        return NULL;
+    }
+
+    list_entry_t *first = list_next(&rq->run_list);
+    return le2proc(first, run_link);
+}
+```
+
+循环链表为空时，`list_next` 会得到哨兵本身。哨兵嵌在 `run_queue` 中，不能把它当成进程节点，因此先判空。非空时用 `le2proc(first, run_link)` 按 `run_link` 在 PCB 中的偏移恢复结构体地址。这里若误填 `list_link`，计算出的基地址就会偏离真正的 PCB。
+
+[通用调度器](../code/kern/schedule/sched.c#L96) 取得候选者后会调用 `sched_class_dequeue(next)`。在此之前连续执行两次 `RR_pick_next`，只要队列没有变化，两次都应返回相同的指针，计数也应相同。
+
+##### （5）RR_proc_tick() 在最后一个 tick 提出请求
+
+```c
+static void
+RR_proc_tick(struct run_queue *rq, struct proc_struct *proc)
+{
+    assert(rq != NULL && proc != NULL);
+
+    if (proc->time_slice > 0)
+    {
+        proc->time_slice--;
+    }
+
+    if (proc->time_slice <= 0)
+    {
+        proc->need_resched = 1;
+    }
+}
+```
+
+两次判断依次执行。若进入时余量为 1，第一次判断将其减至 0，第二次判断立即置位 `need_resched`。如果把第二个判断改成第一个判断的 `else` 分支，就要再等一次 tick 才能发现余量已经耗尽。
+
+| 进入回调时的余量 | 原有请求 | 返回时的余量 | 返回时的请求 | 检查目的 |
+|---:|---:|---:|---:|---|
+| 5 | 0 | 4 | 0 | 普通节拍只记账 |
+| 2 | 1 | 1 | 1 | 已有调度请求不会被覆盖 |
+| 1 | 0 | 0 | 1 | 最后一个 tick 立即提出请求 |
+| 0 | 0 | 0 | 1 | 已耗尽时不继续减为负数 |
+| −1 | 0 | −1 | 1 | 异常负值不再减少，在下次入队时修正 |
+
+表中是依据实际分支推演的结果。评分程序直接检查其中的 1 → 0 情形，其他行用于说明实现边界。
+
+##### （6）default_sched_class 绑定五个回调
+
+```c
+struct sched_class default_sched_class = {
+    .name = "RR_scheduler",
+    .init = RR_init,
+    .enqueue = RR_enqueue,
+    .dequeue = RR_dequeue,
+    .pick_next = RR_pick_next,
+    .proc_tick = RR_proc_tick,
+};
+```
+
+五个函数均使用 `static`，仅在该文件内可见。通用框架通过具有外部链接的 `default_sched_class` 访问它们。对象名供编译期选择使用，`name` 是启动日志和评分程序读取的字符串。评分程序用 `strcmp` 精确匹配 `RR_scheduler`，同时检查五个函数指针均非空。
+
+#### 4.2.4 编译、启动与实际测试环境
+
+**（1）先检查目标文件，再检查整核链接**
+
+我在 Windows 的 WSL（Ubuntu 22.04）终端下进行验证。第一次在 `lab6` 根目录指定 `obj/kern/schedule/default_sched.o` 时，Make 返回 `No rule to make target`。构建规则在 `code/Makefile` 中，加入 `-C code` 后能够编译目标文件。以下是两批实现分别保存并审查后执行的命令。
+
+```bash
+make -C code -B obj/kern/schedule/default_sched.o ALLDEPS=
+make -C code -B obj/kern/schedule/fcfs_sched.o ALLDEPS=
+```
+
+终端分别打印 `+ cc kern/schedule/default_sched.c` 和 `+ cc kern/schedule/fcfs_sched.c`，随后正常返回。这个步骤验证了两个源文件及其头文件能被编译器接受。调度类的外部符号能否正确解析，需要继续检查整核链接。
+
+**（2）区分编译错误和调度器错误**
+
+清理旧的构建产物后，我先选择 RR 构建 `sjf` 用户程序。第一次整核构建停在当时的 `kern/mm/kmalloc.c:92`。传入 `kva2page()` 的实参为 `long unsigned int`，而 `pmm.h` 中的形参为 `void *`。这是内存管理代码的类型诊断，编译在到达调度模块之前就停了。
+
+当时只在本次构建参数中把 `int-conversion` 诊断降为警告，保留了原来的 Makefile 和内存管理代码。两次成功构建所用的命令分别为
+
+```bash
+make -C code build-sjf SCHED_POLICY=default_sched_class 'DEFS+=-Wno-error=int-conversion'
+make -C code -B build-sjf SCHED_POLICY=fcfs_sched_class 'DEFS+=-Wno-error=int-conversion'
+```
+
+实际操作中，第一条命令完成后先运行 RR 并记录结果，然后才执行第二条。两次都会生成同名镜像。切换策略时使用 `-B` 强制重编，避免编译宏已经改变而旧目标文件仍被复用。两次输出都出现了 `+ ld bin/kernel`。后来小组将 [__slob_free_pages 的地址参数](../code/kern/mm/kmalloc.c#L90) 改成与 `kva2page()` 一致的 `void *`，上述参数只记录当时的实验条件。
+
+**（3）从启动日志定位故障阶段**
+
+我最初直接调用 `PATH` 中的 `qemu-system-riscv64`，版本查询显示为 7.0.0。使用 `-kernel` 加载原始镜像时，OpenSBI 已给出正确的内核入口，但没有出现调度类名称。进一步查看异常日志，关键字段为
+
+```text
+Domain0 Next Address : 0x0000000080200000
+epc:0x0000000080200038, tval:0x0000000080200038, desc=exec_page_fault
+```
+
+[entry.S](../code/kern/init/entry.S#L29) 中先写入 `satp` 启用分页，再跳转到内核高地址。[初始 Sv39 页表](../code/kern/init/entry.S#L58) 只在索引 511 放置了指向物理地址 `0x80000000` 的大页表项。低地址 `0x80200038` 对应的根页表索引为 2，这一项在当时的原始镜像中为空。此处取指缺页发生在 `sched_init()` 之前，无法据此评价 RR 或 FCFS 的运行逻辑。
+
+后续两次采集调度日志时，我显式使用已经核对过的 `$HOME/lab1-tools/qemu-4.1.1-install/bin/qemu-system-riscv64`，版本为 **QEMU 4.1.1**。两次都从当次构建的 `code/bin/ucore.img` 读取副本，按下表核对启动页表。
+
+| 当次镜像中的位置 | 修改前的值 | 临时副本中的处理 |
+|---|---|---|
+| 根页表索引 511，文件偏移 `0xCFF8` | `0x200000cf` | 保留原高地址映射，读取该项的 8 个字节 |
+| 根页表索引 2，文件偏移 `0xC010` | 0 | 复制索引 511 的内容，建立覆盖启动入口的低地址恒等映射 |
+
+这里的偏移来自当次构建的页表布局。脚本先核对两项的原值，条件匹配后才写入临时文件。QEMU 使用 `-machine virt -bios default -kernel` 加载临时文件，调度器实现、原始镜像和仓库中的启动代码均保持不变。**两组个人运行结果验证的是临时启动映射下的调度行为，原始镜像直接启动仍需单独验证。**
+
+**（4）判断程序是否结束**
+
+测试结束后终端曾反复打印 `K>`。核对 [kmonitor.c](../code/kern/debug/kmonitor.c) 后发现，内核调试监视器会循环调用 `readline("K> ")`。为避免提示符淹没测试输出，我让采集脚本在第一次读到该提示符时停止模拟器，同时保留 10 秒超时保护。判断是否完成测试时，仍要检查用户程序结束、所有用户进程退出和内存检查通过这三项输出。
+
+#### 4.2.5 一次时间片轮转的完整过程
+
+在单核环境下，`schedule()` 保存并关闭本地中断后执行入队、选择和出队。以 P1、P2、P3 均可运行，且初始时间片上限为 5 个 tick 为例，可以按代码逐步推演一次完整轮转。
+
+| 步骤 | 队列（队首在左） | `proc_num` | P1 的状态及对应操作 |
+|---|---|---:|---|
+| 三个进程依次入队 | P1 → P2 → P3 | 3 | P1 归属当前队列，余量为 5 |
+| `pick_next()` 选中 P1 | P1 → P2 → P3 | 3 | 只取得 PCB 指针，尚未摘链 |
+| `dequeue(P1)` 后开始运行 | P2 → P3 | 2 | P1 的 `rq` 清空，`run_link` 恢复自环 |
+| P1 收到第 4 个 tick | P2 → P3 | 2 | P1 的余量为 1 |
+| P1 收到第 5 个 tick | P2 → P3 | 2 | 余量变为 0，`need_resched` 置为 1 |
+| 返回用户态前进入 `schedule()` | P2 → P3 → P1 | 3 | 调度器处理并清除请求，P1 仍可运行，重新入队并补足时间片 |
+| 选中并移除 P2 | P3 → P1 | 2 | `next != current`，调用 `proc_run(P2)` |
+
+```mermaid
+flowchart TD
+    A["IRQ_S_TIMER 到达"] --> B["设置下一次时钟事件并递增 ticks"]
+    B --> C{"当前进程是 idleproc 吗？"}
+    C -- 是 --> D["通用框架请求重新调度"]
+    C -- 否 --> E["RR_proc_tick 递减正的剩余时间片"]
+    E --> F{"时间片已耗尽？"}
+    F -- 是 --> G["设置 need_resched"]
+    F -- 否 --> H["保留原有请求状态"]
+    G --> I{"返回用户态且存在调度请求？"}
+    H --> I
+    I -- 否 --> J["继续当前执行路径"]
+    I -- 是 --> K["schedule 处理请求"]
+    D --> L["cpu_idle 检查调度标志"]
+    L --> K
+    K --> M["仍可运行的普通进程进入队尾"]
+    M --> N["选队首并移除，空队列选 idleproc"]
+    N --> O{"next 与 current 不同？"}
+    O -- 是 --> P["proc_run 完成切换"]
+    O -- 否 --> J
+```
+
+图中普通进程分支描述没有退出请求的情况。实际 [trap()](../code/kern/trap/trap.c#L297) 先检查是否从用户态进入，同时处理退出标志。内核态中断返回不会在这个位置强制切换进程。这也是 `RR_proc_tick` 只设置标志、不直接修改队列的原因。
+
+**单进程边界。** 如果只有 P1 可运行，时间片耗尽时队列长度仍会经历 0 → 1 → 0。框架重新选中 P1，增加 `runs`，但 `next == current`，因此不执行 `proc_run`。这说明调度次数和实际切换次数可以不同。
+
+#### 4.2.6 评分断言与边界检查
+
+[测试注入脚本](../code/tools/inject.py#L165) 将 RR 与 Stride 的检查都放在 `sched_init()` 末尾。RR 的独立测试直接操作 `default_sched_class`。根据 [test_lab6.c](../code/tools/test_lab6.c#L14)，可以把它的检查分为以下六步。
+
+| 顺序 | 测试操作 | 断言及对应实现 |
+|---:|---|---|
+| 1 | 读取调度类对象 | `name` 非空且精确匹配 `RR_scheduler`，五个函数指针均非空 |
+| 2 | 将局部 `test_rq` 清零后直接初始化 | `proc_num == 0`，上限为 `MAX_TIME_SLICE` |
+| 3 | 初始化模拟 PCB 的 `run_link`，令 PID 为 100、余量为 0，随后入队 | 计数为 1，时间片补到上限 |
+| 4 | 调用 `pick_next` | 返回值非空，PID 为 100 |
+| 5 | 余量设为 1，清除原请求，再调用一次 `proc_tick` | 余量变为 0，`need_resched == 1` |
+| 6 | 显式调用 `dequeue` | 队列计数回到 0 |
+
+第 5 步是理解测试接口的关键。模拟进程此时没有真正切换为 `current`，甚至还没有出队。回调只依赖传入的 PCB 就能完成记账。若额外断言 `proc == current` 或 `proc->rq == NULL`，会使独立测试在检查时间片之前就失败。
+
+只有一个模拟进程时，头插和尾插的结果相同。下面这些情况需要结合源码推演或多进程运行进一步确认。
+
+| 补充场景 | 预期表现 | 验证依据 |
+|---|---|---|
+| 空队列选取 | 直接返回 `NULL`，避免把哨兵转换为 PCB | 读 `RR_pick_next` 的判空分支 |
+| 进程重复入队 | 在插入前因归属或节点检查失败 | 读入队断言 |
+| 重复出队或队列不匹配 | 在删除前拒绝，避免计数下溢 | 读出队断言 |
+| 提前让出 CPU | 重新排队，保留合法余量 | 推演入队条件和 `do_yield()` |
+| 多进程持续计算 | 一个任务本轮计算结束前，其他任务已有机会执行 | 第 4.2.7 节的 QEMU 日志 |
+
+上述断言和边界推演与小组实测分别记录。成员 C 的[评分截图](images/member3/全部通过.png)显示 RR 和 Stride 两项均为 `OK`，完整评分为 60/60。个人运行的 `sjf` 用例用来观察真实调度顺序，未计作一次独立的完整评分。
+
+#### 4.2.7 QEMU 实测与时间戳分析
+
+**（1）为什么选择 `sjf.c`**
+
+要判断一个进程在主动让出之前有没有被抢占，至少需要两个同时就绪的进程，还需要知道程序在哪些位置主动让出 CPU。我选用了 [sjf.c](../code/user/sjf.c#L56)，因为它在每一轮计算的前后都打印时间戳，并且明确给出了 `yield()` 的位置。
+
+父进程依次创建 long、medium、short 三个子进程。在这次运行中它们分别获得 PID 3、4、5，创建时刻均显示为 0 ms。每个子进程执行三轮，单轮目标时长依次为 100、60、20 ms。前两轮打印结束时间后调用 `yield()`，第三轮完成后通过 `exit()` 返回结果。子进程在一轮计算内部没有主动让出 CPU 的语句。
+
+| 子进程 | 单轮目标 | 相对本次 RR 时间片的长度 | 要观察的现象 |
+|---|---:|---:|---|
+| long | 100 ms | 约 2 个时间片 | 一轮尚未结束时，排在后面的进程能否开始运行 |
+| medium | 60 ms | 略多于 1 个时间片 | long 被换下后，medium 能否先于 short 获得 CPU |
+| short | 20 ms | 少于 1 个完整时间片 | 短任务能否在长任务完成前得到运行机会并主动让出 |
+
+启动时我先核对了日志中的以下三行。
+
+```text
+sched class: RR_scheduler
+++ setup timer interrupts
+kernel_execve: pid = 2, name = "sjf".
+```
+
+第一行来自内核的 `sched_init()`，确认正在使用 RR。第三行说明加载的用户程序名为 `sjf`。后面每条用户输出开头的 `SJF` 都由这个程序打印，因此不能用这个前缀判断内核选择了哪种策略。
+
+**（2）根据第一轮日志判断是否发生抢占**
+
+```text
+SJF child long pid=3 round=1 start=10 ms
+SJF child medium pid=4 round=1 start=50 ms
+SJF child short pid=5 round=1 start=100 ms
+SJF child short pid=5 round=1 end=120 ms burst=20 ms
+SJF child long pid=3 round=1 end=120 ms burst=110 ms
+SJF child medium pid=4 round=1 end=120 ms burst=70 ms
+```
+
+long 在 10 ms 打印开始标记，到 120 ms 才打印结束标记。此时它尚未执行本轮末尾的 `yield()`，medium 和 short 却已经分别在 50、100 ms 打印了自己的开始标记。单核上这三个进程不能同时执行。结合程序在本轮内的忙等待逻辑，可以判断 long 的执行被中途打断，后面的两个就绪进程都获得了 CPU。
+
+三个结束标记的读数都为 120 ms。实际打印顺序为 short、long、medium。`gettime_msec()` 的读数以约 10 ms 为单位增长，同一读数内可以发生多次短暂的执行和切换。同理，不能用 50 − 10 = 40 ms 推断完整时间片的长度。用户进程读到开始时间时，已经执行过打印任务信息等操作，实际获选时刻可能更早。
+
+**（3）三轮完整记录**
+
+下表单位为 ms。每格的两个端点对应子进程打印的 `start` 和 `end`，括号内为该轮的 `burst`。这些区间包含进程在本轮内被换下的时间。
+
+| 进程 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 日志累计 `CPU` | 完成时刻 | 日志 `waiting` |
+|---|---:|---:|---:|---:|---:|---:|
+| long（PID 3） | 10–120（110） | 140–250（110） | 260–360（100） | 320 | 360 | 40 |
+| medium（PID 4） | 50–120（70） | 190–250（60） | 310–370（60） | 190 | 370 | 180 |
+| short（PID 5） | 100–120（20） | 120–140（20） | 240–260（20） | 60 | 260 | 200 |
+
+从 140 ms 开始，日志里有一组间隔接近完整时间片的记录。
+
+```text
+SJF child long pid=3 round=2 start=140 ms
+SJF child medium pid=4 round=2 start=190 ms
+SJF child short pid=5 round=3 start=240 ms
+SJF child long pid=3 round=2 end=250 ms burst=110 ms
+```
+
+三个开始标记之间相差 50 ms。此时 long 和 medium 正进入各自的第二轮，short 已经进入第三轮。**RR 轮转的是就绪进程，每个进程完成的用户程序轮数可以不同。** short 在 260 ms 先完成全部工作，随后 long 在 360 ms 完成，medium 在 370 ms 完成。
+
+父进程通过 [waitpid 循环](../code/user/sjf.c#L126) 按创建顺序回收子进程，因此最终的 `result` 行始终按 long、medium、short 排列。要恢复完成先后，应读取子进程的 `completion` 或按时间戳排序。
+
+```text
+SJF result long pid=3 CPU=320 ms turnaround=360 ms waiting=40 ms
+SJF result medium pid=4 CPU=190 ms turnaround=370 ms waiting=180 ms
+SJF result short pid=5 CPU=60 ms turnaround=260 ms waiting=200 ms
+SJF average turnaround=330 ms average waiting=140 ms
+SJF test finished; all times have approximately 10 ms precision
+all user-mode processes have quit.
+init check memory pass.
+```
+
+![RR 调度算法 QEMU 运行结果](images/member2/RR-QEMU.png)
+
+**（4）为什么三个进程的 `CPU` 合计超过了总用时**
+
+三个进程打印的 `CPU` 相加为 $320+190+60=570$ ms，最后一个进程却在 370 ms 就已完成。为了定位这 200 ms 的差异，我对照了[计时循环](../code/user/sjf.c#L23)和[结果统计](../code/user/sjf.c#L135)。
+
+```c
+uint32_t elapsed = end - start;
+total_cpu += elapsed;
+```
+
+子进程累计每轮的起止时间差。设进程 $i$ 的创建时刻为 $a_i$，完成时刻为 $c_i$，第 $r$ 轮开始和结束时刻为 $s_{ir}$ 和 $e_{ir}$。程序使用的三个量可写成
+
+$$
+T_i = c_i-a_i,\qquad
+B_i = \sum_{r=1}^{3}(e_{ir}-s_{ir}),\qquad
+W_i = \max(0,T_i-B_i).
+$$
+
+以 long 为例，$B=110+110+100=320$ ms，$T=360-0=360$ ms，所以程序打印 $W=40$ ms。把这 40 ms 放回时间线上，恰好能逐段找出来。
+
+| 等待区间 | 时长 | 对应事件 |
+|---|---:|---|
+| 0–10 ms | 10 ms | 从创建到第一轮开始 |
+| 120–140 ms | 20 ms | 第一轮结束到第二轮开始 |
+| 250–260 ms | 10 ms | 第二轮结束到第三轮开始 |
+
+然而，第一轮 10–120 ms 内 medium 和 short 获得 CPU 时，long 的时钟读数仍在增长。这部分时间已经包含在 $B$ 中，计算 $W$ 时也就被扣掉了。其他进程也有类似的区间重叠。由此可以解释总和为什么会大于 370 ms。
+
+本次程序按整数计算得到平均周转时间 $(360+370+260)/3=330$ ms、平均等待时间 $(40+180+200)/3=140$ ms。这两个数可以复核程序输出。要比较调度策略的实际 CPU 占用和就绪等待，还需要把进程被换下的时段单独计量。第 4.6 节的固定工作量测试提供了相应的对照。
+
+#### 4.2.8 时间复杂度与时间片取舍
+
+RR 直接访问哨兵及其相邻节点，删除时也已经持有目标 PCB。初始化、入队、指定节点出队、选择队首和单次 tick 的时间复杂度均为 $O(1)$。队列头只占常量空间，每个进程通过 PCB 中已有的 `run_link` 和 `time_slice` 保存自己的信息，调度过程中无需额外分配链表节点。
+
+假设有 $n$ 个持续就绪的普通进程，全部用满时间片，每个时间片长 $q$，暂时忽略中断和切换开销。一个进程刚运行完回到队尾时，前方恰好有 $n-1$ 个进程，再次轮到它要等约 $(n-1)q$。在三个进程、每片约 50 ms 的情况下，这个等待约为 100 ms。如果其中一个进程提前让出或阻塞，等待会缩短。
+
+缩短时间片能让排在后面的进程更快获得第一次运行机会，但相同工作量下会增加切换次数。时间片足够长时，如果每段计算都能在片内完成，调用 `yield()` 或阻塞便成为主要的调度时机。第 4.4.2 节的 FCFS 实验保留同样的队列顺序，专门观察去掉时间片抢占后的变化。
 
 ### 4.3 功能模块三：Stride 调度算法
 
@@ -354,7 +794,7 @@ stateDiagram-v2
 | 第四轮 | 实现 Challenge 1 中的固定优先级调度算法，完成相关功能测试及回归验证。 |
 | 第五轮 | 对五种调度算法进行统一的定量比较，完成性能分析及最终代码审查。 |
 
-通过上述分轮开发方式，将需求分析、代码实现、功能验证和性能分析分别进行，避免一次性生成大量未经验证的代码，并根据每轮的实际结果确定后续开发任务。各轮使用的完整 Prompt 及相关开发记录见 `report/prompt.md`。
+通过上述分轮开发方式，将需求分析、代码实现、功能验证和性能分析分别进行，避免一次性生成大量未经验证的代码，并根据每轮的实际结果确定后续开发任务。各轮使用的完整 Prompt 及相关开发记录见 [成员 C 的开发记录](prompt.md#2413788-张旗庭)。
 
 #### 4.3.2 Stride 调度算法基本原理
 
@@ -881,7 +1321,7 @@ make SCHED_POLICY=stride_sched_class grade
 
 RR Scheduler 和 Stride Scheduler 的测试结果均为 `OK`，程序运行结果及输出检查均通过，最终得分为 `60/60`。
 
-该结果表明当前调度算法已通过教师提供的测试，并能够与通用调度框架及其他内核功能正常配合。
+这次评分验证了 RR 和 Stride 的接口行为、`priority` 用户程序退出及内核初始化输出。第 4.5 节汇总了公共修复和回归结果。
 
 **（2）Stride 优先级比例测试**
 
@@ -981,7 +1421,7 @@ all user-mode processes have quit.
 init check memory pass.
 ```
 
-通过检查 `tools/grade.sh`、`kern/trap/trap.c` 和 `user/priority.c`，发现评分脚本在编译时启用了 `DEBUG_GRADE`，使内核在第 100 个 tick，即约 1000 ms 时提前结束测试，而 `priority.c` 中的子进程需要等到全局时间超过 2000 ms 才会退出。
+通过检查 `tools/grade.sh`、`kern/trap/trap.c` 和 `user/priority.c`，发现当时的代码在启用 `DEBUG_GRADE` 后会让内核在第 100 个 tick，即约 1000 ms 时提前结束测试，而 `priority.c` 中的子进程需要等到全局时间超过 2000 ms 才会退出。
 
 由于两个时间条件存在冲突，评分程序无法检测到正常的进程退出和内存回收结果。进一步使用普通 QEMU 构建进行对照测试，确认 `priority.c` 可以正常运行结束，因此将问题定位到公共评分终止机制，而非 Stride 调度算法本身。
 
@@ -1024,10 +1464,9 @@ timeout 10s make SCHED_POLICY=stride_sched_class qemu > /tmp/lab6-stride.log 2>&
 
 Stride 调度算法对应操作系统理论中的比例份额调度与抢占式调度。相比 RR 的均等分配方式，Stride 通过优先级权重实现差异化的 CPU 资源分配，体现了调度公平性与资源分配可控性之间的联系。此外，通过时钟中断、时间片和 `need_resched` 实现重新调度，并利用统一的调度类接口将调度策略与进程切换机制分离。
 
+### 4.4 Challenge 1 扩展调度算法
 
-### 4.4 扩展调度算法（Challenge）
-
-#### 4.4.1 Challenge 1：非抢占式 SJF 调度算法
+#### 4.4.1 非抢占式 SJF 调度算法
 
 **负责人：2413669-张懿鸾**
 
@@ -1036,7 +1475,6 @@ Stride 调度算法对应操作系统理论中的比例份额调度与抢占式�
 SJF（Shortest Job First）短作业优先算法在每次选择进程时，优先选择预计下一次 CPU Burst 最短的进程。在所有作业同时就绪且运行时间已知等理想条件下，SJF 能够最小化平均等待时间。实际操作系统无法预先知道进程要执行多少条指令或何时发起阻塞系统调用，因此需要根据过去的运行情况预测下一次 CPU Burst 长度。
 
 本实验实现非抢占式 SJF：一旦进程获得 CPU，时钟节拍本身不会强制剥夺其运行权；只有进程主动让出 CPU、阻塞、退出等情况才会重新进行选择。这不同于抢占式 SRT（Shortest Remaining Time）算法，后者会在新到达作业的剩余运行时间更短时重新选择正在执行的进程。
-
 
 ##### （2）设计 CPU Burst 预测字段
 
@@ -1173,6 +1611,8 @@ $$
 
 这里的 CPU 时间是非抢占式 SJF 条件下通过 `gettime_msec()` 测得的连续 Burst 时段长度近似值，并非读取硬件 CPU 时间计数器。时钟分辨率约为 10 ms，计时还会包含少量用户程序输出及系统调用开销，适合验证算法调度顺序和近似指标，不适合作为高精度运行时间测量。对 RR 等抢占式策略，如直接复用该墙钟计时程序，测得的 Burst 时间可能包含被抢占的时间，因此不能用它直接比较不同算法的真实 CPU 用时。
 
+成员 A 的 [SJF 运行记录](prompt.md#7-sjf-调度器与用户程序) 中，首轮按 long → medium → short 的顺序运行。三个进程各完成一次计算并主动让出 CPU 后，调度器已获得各自的实际运行时长，第二、三轮均改为 short → medium → long。long、medium、short 的周转时间分别为 540、340、220 ms，程序输出的平均周转时间为 366 ms，平均等待时间为 186 ms。第 4.4.2 节对照了同一程序在 RR 和 FCFS 下的执行顺序。
+
 ##### （6）实现过程中出现的问题及处理方法
 
 - 内核环境未提供常用的 `UINT32_MAX` 定义，修改为项目类型兼容的 `((uint32_t)-1)`，并使用 64 位预测计算防止中间结果溢出。
@@ -1185,13 +1625,339 @@ SJF 相较于 FCFS，可以避免短作业长期等待先到达的长作业；�
 
 Stride 则关注按权重分配长期 CPU 份额，而不是优先执行最短的 Burst。不同策略解决的是不同的优化目标，因此不能仅通过一次实验的平均周转时间判定某一算法在所有工作负载下均更优。
 
-#### 4.4.2 FCFS 调度算法
+#### 4.4.2 非抢占式 FCFS 调度算法
 
 **负责人：2412419-张祎然**
 
-> 待负责人填写：任务要求与设计、非抢占式 FIFO 实现、测试用例、实验结果及与 RR/SJF 的比较。
+##### （1）设计目标与实现范围
 
-#### 4.4.3 固定优先级调度算法
+我在 Challenge 1 中实现了 FCFS（First Come, First Served，先来先服务）。为了单独观察时间片抢占的影响，我让它与 RR 使用相同的 FIFO 就绪顺序，并保留通用框架的时钟中断、调度入口和进程切换过程。
+
+这里的“先来”以进程**最近一次进入就绪队列**为准。假设 P1 最先创建，运行后等待子进程，P2 和 P3 先后进入就绪队列。当 P1 被唤醒时，P2 和 P3 都已经排在前面。按创建时间或 PID 排序会让 P1 回到它们之前，破坏这一次的就绪顺序。
+
+我在[第二批提示词](prompt.md#2412419-张祎然)中特别强调了两条要求。
+
+> 不按进程 PID、优先级、预计执行时间或剩余时间片排序。
+
+> 特别说明：FCFS 的非抢占性只是不因时间片主动抢占。进程主动 yield、阻塞、退出或因其他合法原因进入调度器时，仍需正常处理。
+
+第一条决定 `enqueue` 在哪里插入节点。第二条决定 `proc_tick` 可以改动哪些字段。如果只把 RR 的时间片设得很大，运行时间更长的进程最终仍会被抢占。若关闭时钟中断，内核的 `ticks` 又无法正常增长。本实验需要保留时间的推进，同时去掉由时间片到期产生的调度请求。
+
+##### （2）调度类接入与策略选择
+
+我先追踪了编译器怎样找到新增文件，再检查运行时通过哪个对象调用它。这样可以把 FCFS 的改动限定在一个源文件和一条头文件声明中。
+
+| 位置 | 已有条件或本次改动 | 作用 |
+|---|---|---|
+| [fcfs_sched.c](../code/kern/schedule/fcfs_sched.c) | 新增五个 `static` 回调，定义 `fcfs_sched_class` | 将策略逻辑封装在独立编译单元内 |
+| [default_sched.h](../code/kern/schedule/default_sched.h#L8) | 在原有 RR、Stride 声明后增加一个外部声明 | 让已包含此头文件的 `sched.c` 能引用 FCFS |
+| [Makefile](../code/Makefile#L148) | `KSRCDIR` 已包含 `kern/schedule`，`listf_cc` 收集源文件 | 新文件自动参与编译和链接，无需增加单独规则 |
+| [sched.c](../code/kern/schedule/sched.c#L57) | `sched_init()` 通过 `SCHED_POLICY` 取得调度类对象 | 后续回调都由同一个对象提供 |
+
+公共头文件增加的声明为
+
+```c
+extern struct sched_class fcfs_sched_class;
+```
+
+这里仅声明对象，定义保留在 `fcfs_sched.c` 末尾。若把含初始化值的对象定义放进公共头文件，多个源文件包含它后可能在链接时产生重复定义。现有头文件已经提供 `struct sched_class` 所需的类型，因此没有再增加 `fcfs_sched.h`。
+
+[Makefile 中的默认值](../code/Makefile#L2)和[传给编译器的参数](../code/Makefile#L161)分别为
+
+```makefile
+SCHED_POLICY ?= default_sched_class
+KCFLAGS		+= -DSCHED_POLICY=$(SCHED_POLICY)
+```
+
+内核初始化时使用 `sched_class = &SCHED_POLICY;`，因此 `SCHED_POLICY=fcfs_sched_class` 会让框架取得 FCFS 对象的地址。未指定该参数时仍选择 RR。这里需要区分三个容易混在一起的名字。
+
+| 名字 | 在哪里使用 | 本次测试的值 |
+|---|---|---|
+| 用户程序名 | [build-% 规则](../code/Makefile#L253) 中的 `TEST` | `build-sjf` 选择 `user/sjf.c` |
+| 调度类的 C 符号 | 编译 `sched.c` 时展开的宏 | `fcfs_sched_class` |
+| 调度类的显示名 | `sched_init()` 打印对象的 `name` 成员 | `FCFS_scheduler` |
+
+两次整核构建使用同一个用户程序，只改变调度类。第 4.2.4 节列出了具体命令和镜像处理方式。切换时除了强制重编，我还检查了启动日志中的显示名，避免仅凭 `fcfs_sched.c` 出现在编译输出里就认定 FCFS 已经生效。
+
+##### （3）五个核心函数和调度类对象
+
+以下代码均取自我保存的 [fcfs_sched.c](../code/kern/schedule/fcfs_sched.c)。文件包含 `assert.h`、`list.h`、`proc.h` 和 `default_sched.h`，直接使用现有 PCB 和队列结构。
+
+###### ① FCFS_init() 建立空队列
+
+```c
+static void
+FCFS_init(struct run_queue *rq)
+{
+    assert(rq != NULL);
+    list_init(&rq->run_list);
+    rq->proc_num = 0;
+    rq->lab6_run_pool = NULL;
+}
+```
+
+初始化后哨兵自环，计数为 0，未使用的斜堆根为空。`sched_init()` 已经设置了 `max_time_slice`，FCFS 保留这个值。即使独立构造一个上限为 0 的空队列，下面的 FCFS 入队和选择逻辑也不会读取该值。这个差异来自两种算法对时间片的依赖程度。
+
+###### ② FCFS_enqueue() 按就绪先后尾插
+
+```c
+static void
+FCFS_enqueue(struct run_queue *rq, struct proc_struct *proc)
+{
+    assert(rq != NULL && proc != NULL && proc != idleproc);
+    assert(proc->rq == NULL);
+    assert(list_empty(&proc->run_link));
+
+    list_add_before(&rq->run_list, &proc->run_link);
+    proc->rq = rq;
+    rq->proc_num++;
+}
+```
+
+这个函数先检查调用参数和节点归属。对于一个等待入队的进程，`proc->rq` 应为空，`run_link` 应是独立节点。尾插成功后归属改为当前队列，计数加一。若对同一 PCB 连续调用两次入队，第二次会在修改指针之前触发断言。
+
+假设当前队列为 [P2, P3]，哨兵为 H。插入 P1 时，`list_add_before` 将 P1 接在 P3 与 H 之间，H 的后继仍然是 P2。无论 P1 的优先级多高、预计计算时间多短，它都排在 P3 后面。这里也没有给 P1 补充剩余时间片，防止把 RR 的记账规则带入 FCFS。
+
+###### ③ FCFS_dequeue() 解除节点归属
+
+```c
+static void
+FCFS_dequeue(struct run_queue *rq, struct proc_struct *proc)
+{
+    assert(rq != NULL && proc != NULL);
+    assert(proc->rq == rq);
+    assert(!list_empty(&proc->run_link));
+    assert(rq->proc_num > 0);
+
+    list_del_init(&proc->run_link);
+    proc->rq = NULL;
+    rq->proc_num--;
+}
+```
+
+从 [P2, P3, P1] 中移除 P2 后，哨兵直接指向 P3，P2 的节点恢复自环，`P2.rq` 为空，队列计数由 3 减至 2。此时 P2 可以安全地执行，在未来主动让出或被唤醒时重新排队。若移除的是最后一个节点，哨兵也会恢复自环，下一次选择应返回 `NULL`。
+
+归属、挂链状态和正计数三项检查都在 `list_del_init` 之前。已经出队的进程再次进入此函数时，归属检查会先失败，不会继续递减无符号计数。
+
+###### ④ FCFS_pick_next() 只读取当前队首
+
+```c
+static struct proc_struct *
+FCFS_pick_next(struct run_queue *rq)
+{
+    assert(rq != NULL);
+    if (list_empty(&rq->run_list))
+    {
+        return NULL;
+    }
+
+    list_entry_t *first = list_next(&rq->run_list);
+    return le2proc(first, run_link);
+}
+```
+
+空队列返回 `NULL`，普通队列的第一个有效节点通过 `le2proc` 转为 PCB。这里的成员名是 `run_link`，对应队列中实际插入的节点。即使执行了两次选择，只要没有修改链表，返回值就应相同。
+
+选择结束后，`schedule()` 才会通过 `sched_class_dequeue(next)` 调用上面的出队函数。保留这一分工后，所有策略都可以共用候选者出队、空队列回退和上下文切换的流程。
+
+###### ⑤ FCFS_proc_tick() 保留时钟中断，不主动触发重新调度
+
+```c
+static void
+FCFS_proc_tick(struct run_queue *rq, struct proc_struct *proc)
+{
+    (void)rq;
+    (void)proc;
+}
+```
+
+两个 `(void)` 表达式明确说明回调保留了统一接口要求的参数。函数不写队列和 PCB，不调用 `schedule()`，也不把 `need_resched` 清零。前一个合法调度入口已经提出的请求，仍应交给通用框架处理。
+
+可以对同一组输入分别代入两种回调。下面仅推演普通进程收到一次 tick 时的字段变化，尚未进入 `schedule()`。
+
+| 进入前 `(time_slice, need_resched)` | RR 返回后 | FCFS 返回后 | 说明 |
+|---|---|---|---|
+| `(3, 0)` | `(2, 0)` | `(3, 0)` | FCFS 不使用剩余时间片计时 |
+| `(1, 0)` | `(0, 1)` | `(1, 0)` | RR 在边界请求轮转，FCFS 继续执行 |
+| `(0, 0)` | `(0, 1)` | `(0, 0)` | FCFS 新进程即使余量为零也能继续运行 |
+| `(3, 1)` | `(2, 1)` | `(3, 1)` | 两种回调都保留已存在的调度请求 |
+
+[时钟中断入口](../code/kern/trap/trap.c#L128) 仍然重新设置定时器、递增 `ticks` 并调用 `sched_class_proc_tick(current)`。`sjf_busy_wait()` 反复读取时间来决定何时结束计算。如果为了实现 FCFS 而关闭时钟中断，第一轮的结束条件就可能一直无法满足。
+
+###### ⑥ fcfs_sched_class 绑定回调
+
+```c
+struct sched_class fcfs_sched_class = {
+    .name = "FCFS_scheduler",
+    .init = FCFS_init,
+    .enqueue = FCFS_enqueue,
+    .dequeue = FCFS_dequeue,
+    .pick_next = FCFS_pick_next,
+    .proc_tick = FCFS_proc_tick,
+};
+```
+
+通用框架在普通进程收到时钟中断时会直接调用调度类的 `proc_tick`。因此即使 FCFS 无需对时间片记账，也要提供可调用的函数，不能把该位置留成空指针。五个回调只在文件内部可见，其他模块通过对外定义的对象访问它们。
+
+##### （4）非抢占式调度何时仍然会切换进程
+
+为了检查空的 tick 回调是否会影响正常调度，我从 [schedule()](../code/kern/schedule/sched.c#L96) 的调用条件反向查找了主动让出、等待子进程、唤醒和退出四条路径。关键在于当前进程进入调度器时所处的状态。
+
+**主动让出。** 用户进程执行 `yield()` 后，[do_yield()](../code/kern/process/proc.c#L828) 将 `current->need_resched` 置为 1。返回用户态之前，[trap()](../code/kern/trap/trap.c#L297) 检查该标志，进入 `schedule()`。由于当前进程仍为 `PROC_RUNNABLE`，它会被放回队尾。已经在队列中等待的进程便能先运行。
+
+下面用一个具体例子跟踪 P1 跨过时间片边界，然后主动让出 CPU 的过程。表中只考虑 P1、P2、P3 这三个普通进程。
+
+| 事件 | 当前进程或候选者 | 就绪队列（队首在左） | `proc_num` |
+|---|---|---|---:|
+| P1、P2、P3 依次就绪 | 尚未选择 | [P1, P2, P3] | 3 |
+| 选择队首 | 候选者 P1，仍在队列内 | [P1, P2, P3] | 3 |
+| P1 出队并运行 | P1 | [P2, P3] | 2 |
+| P1 收到第 5 个 tick，无其他调度请求 | P1 | [P2, P3] | 2 |
+| P1 收到第 6 个 tick | P1 | [P2, P3] | 2 |
+| P1 调用 `yield()`，调度器将其重新入队 | P1 等待重新选择 | [P2, P3, P1] | 3 |
+| 调度器取出队首并完成切换 | P2 | [P3, P1] | 2 |
+
+**阻塞与唤醒。** 如果 P1 进入 [do_wait()](../code/kern/process/proc.c#L477)，有匹配的子进程但暂时没有可回收的僵尸进程，内核将 P1 的状态改为 `PROC_SLEEPING`，将等待原因记为 `WT_CHILD`，然后调用 `schedule()`。此时 P1 不再入队。假设原队列为 [P2, P3]，调度器选中 P2 后只剩 [P3]。
+
+当 P1 等待的子进程退出时，内核可以通过 [wakeup_proc()](../code/kern/schedule/sched.c#L70) 把 P1 从睡眠态恢复为 `PROC_RUNNABLE`，清除等待原因，并在它不是当前进程时将其放入队尾。若此时队列中只有 P3，结果就是 [P3, P1]。唤醒动作本身不会使 FCFS 将 P1 插到 P3 前面。
+
+**退出与回收。** [do_exit()](../code/kern/process/proc.c#L374) 记录退出码并把当前进程设为 `PROC_ZOMBIE`。若父进程正在等待子进程，会先将父进程唤醒。随后调用 `schedule()` 时，退出者不再满足重新入队的条件。它的 PCB 暂时保留，供父进程取得退出码并回收相应资源。
+
+**空队列与空闲进程。** 只有当前进程也无法重新入队时，空队列才意味着没有普通进程可运行。这时 `FCFS_pick_next()` 返回 `NULL`，由框架回退到 `idleproc`。[通用 tick 入口](../code/kern/schedule/sched.c#L43) 对空闲进程单独设置 `need_resched`，[cpu_idle()](../code/kern/process/proc.c#L820) 再检查该标志。普通进程的 FCFS 回调不会阻止空闲进程让出 CPU。
+
+以上场景根据源码推演。下面的实测主要观察三轮计算、主动让出和进程退出，未通过额外插桩记录每一次队列变化。
+
+##### （5）测试程序的选择与预期
+
+我先比较了三个已有用户程序，分别检查它们是否包含多个就绪进程、能否主动让出以及是否有明确的退出条件。
+
+| 用户程序 | 进程行为 | 对 FCFS 的验证价值 |
+|---|---|---|
+| [yield.c](../code/user/yield.c) | 一个测试进程连续五次让出 CPU，每次恢复后打印信息 | 可以检查让出后能否恢复，单独使用时难以观察多个进程的排队次序 |
+| [spin.c](../code/user/spin.c) | 子进程进入无限循环，父进程连续三次 `yield()` 后准备执行 `kill(pid)` | 在单核 FCFS 下，子进程一旦占用 CPU 又不主动让出，父进程可能无法恢复执行到 `kill`，不能据此认定队列损坏 |
+| [sjf.c](../code/user/sjf.c) | 三个子进程执行有时限的计算，前两轮主动让出，第三轮退出 | 同时观察队首顺序、时间片边界、重新入队以及退出后的选择 |
+
+因此，我选择第三个程序与 RR 对照。以 long、medium、short 分别记作 L、M、S。先忽略父进程的回收操作，只跟踪前三个子进程。第一轮开始前队列为 [L, M, S]，按源码推演会发生以下变化。
+
+```text
+当前运行       运行期间等待的进程     本轮结束并主动让出后的队列
+L              [M, S]                 [M, S, L]
+M              [S, L]                 [S, L, M]
+S              [L, M]                 [L, M, S]
+```
+
+如果 FCFS 按上述约定运行，第一轮结束时三个子进程在队列中的相对顺序应当恢复到初始状态。只要每次都在轮末主动让出，第二轮仍然应由 L 开始。第三轮不再调用 `yield()`，退出者不会重新排到队尾。
+
+##### （6）QEMU 4.1.1 实测结果
+
+我使用第 4.2.4 节记录的强制重编命令切换到 `fcfs_sched_class`。这次同样只在临时镜像副本中补充低地址启动映射，并用与 RR 相同的 QEMU 4.1.1 运行。以下摘录保留了启动时的调度类、时钟初始化信息、用户程序名和第一轮的关键记录。
+
+```text
+sched class: FCFS_scheduler
+++ setup timer interrupts
+kernel_execve: pid = 2, name = "sjf".
+SJF parent created long child pid=3 at 0 ms
+SJF parent created medium child pid=4 at 0 ms
+SJF parent created short child pid=5 at 0 ms
+SJF child long pid=3 round=1 start=0 ms
+SJF child long pid=3 round=1 end=100 ms burst=100 ms
+SJF child medium pid=4 round=1 start=100 ms
+SJF child medium pid=4 round=1 end=160 ms burst=60 ms
+SJF child short pid=5 round=1 start=160 ms
+SJF child short pid=5 round=1 end=180 ms burst=20 ms
+SJF child long pid=3 round=2 start=180 ms
+```
+
+**三轮起止时间。** 下表单位为 ms，括号内为程序打印的单轮 `burst`。三个子进程均在 0 ms 创建，因此各自的完成时刻也等于本次周转时间。
+
+| 进程 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 日志累计 `CPU` | 完成时刻 | 日志 `waiting` |
+|---|---:|---:|---:|---:|---:|---:|
+| long（PID 3） | 0–100（100） | 180–280（100） | 360–460（100） | 300 | 460 | 160 |
+| medium（PID 4） | 100–160（60） | 280–340（60） | 460–520（60） | 180 | 520 | 340 |
+| short（PID 5） | 160–180（20） | 340–360（20） | 520–540（20） | 60 | 540 | 480 |
+
+下面把三个子进程的区间按时间顺序排在一起。每个字母表示约 20 ms，L、M、S 分别表示 long、medium、short。前两轮的分界来自主动让出，第三轮各进程计算结束后退出。图中省略了内核处理中断和父进程回收等短暂操作。
+
+```text
+0         180       360       540 ms
+|LLLLLMMMS|LLLLLMMMS|LLLLLMMMS|
+```
+
+- **跨过时间片边界。** long 第一轮从 0 ms 运行到 100 ms，期间已经跨过 RR 约 50 ms 的时间片边界。medium 的第一条开始记录出现在 100 ms。第二轮和第三轮 long 也分别持续了 100 ms，三轮中都没有看到 medium 或 short 的开始标记插进 long 的计算区间。
+- **让出后重新排队。** long 在 100 ms 结束第一轮，直到 180 ms 才再次开始。期间 medium 执行约 60 ms，short 执行约 20 ms。第二轮 long 从 280 ms 等到 360 ms，也等了 80 ms。这与两次尾插的推演一致。
+- **退出以后继续调度。** 第三轮 long、medium、short 分别在 460、520、540 ms 完成。long 退出后没有第四次开始记录，其余两个进程按原来的相对顺序结束。父进程获得三个退出结果，内核随后报告回收检查通过。
+
+```text
+SJF result long pid=3 CPU=300 ms turnaround=460 ms waiting=160 ms
+SJF result medium pid=4 CPU=180 ms turnaround=520 ms waiting=340 ms
+SJF result short pid=5 CPU=60 ms turnaround=540 ms waiting=480 ms
+SJF average turnaround=506 ms average waiting=326 ms
+SJF test finished; all times have approximately 10 ms precision
+all user-mode processes have quit.
+init check memory pass.
+Welcome to the kernel debug monitor!!
+```
+
+![FCFS 调度算法 QEMU 运行结果](images/member2/FCFS-QEMU.png)
+
+**逐个复算等待时间。** 把创建至第一次运行的间隔与两次让出后的间隔相加，能复核程序给出的三个数值。
+
+| 进程 | 首次开始前 | 第一次让出后 | 第二次让出后 | 合计 |
+|---|---:|---:|---:|---:|
+| long | 0 | 180 − 100 = 80 | 360 − 280 = 80 | 160 ms |
+| medium | 100 | 280 − 160 = 120 | 460 − 340 = 120 | 340 ms |
+| short | 160 | 340 − 180 = 160 | 520 − 360 = 160 | 480 ms |
+
+三个子进程的周转时间之和为 $460+520+540=1520$ ms，等待时间之和为 $160+340+480=980$ ms。程序用整数除法分别除以 3，得到 506 ms 和 326 ms。short 每轮只需要运行约 20 ms，但每次轮到它之前都要等 long 和 medium 完成合计约 160 ms 的计算。三轮累计等待达到 480 ms，是它累计计算区间长度 60 ms 的 8 倍。
+
+##### （7）同一负载下比较 RR、FCFS 与 SJF
+
+**RR 和 FCFS 的差异发生在什么时候。** 两者都在入队时尾插、调度时选择队首。只看三个子进程的首次启动顺序，两种算法都是 long → medium → short。要分辨它们，需要同时查看前一个进程的结束标记与后一个进程的开始标记。
+
+| 观察项目 | RR | FCFS |
+|---|---|---|
+| 第一轮 long 的起止时刻 | 10–120 ms | 0–100 ms |
+| medium 第一次开始 | 50 ms，在 long 第一轮结束前 | 100 ms，在 long 第一轮结束后 |
+| short 第一次开始 | 100 ms | 160 ms |
+| 前两轮主动让出 | 回到队尾，合法的时间片余量保留 | 回到队尾，不处理剩余时间片 |
+| 最先完成全部三轮的进程 | short，260 ms | long，460 ms |
+| 最后完成全部三轮的进程 | medium，370 ms | short，540 ms |
+| 程序打印的平均周转时间 | 330 ms | 506 ms |
+| 程序打印的平均等待时间 | 140 ms | 326 ms |
+
+同一段 long 计算，RR 允许 medium 在它结束前开始，FCFS 等到它主动让出以后才运行 medium。两次都打印了时钟初始化信息，时间戳也一直增长。这组对照和 `proc_tick` 的实现相符。
+
+**FCFS 和 SJF 的差异发生在重新入队时。** 对照成员 A 在第 4.4.1 节记录的 SJF 结果，新进程没有历史数据时，第一轮两者都按 L → M → S 运行。第一轮之后，[SJF 的入队函数](../code/kern/schedule/sjf_sched.c) 已经可以根据历史执行时长更新预测值并有序插入。FCFS 继续按进程进入队列的先后顺序排队。
+
+| 策略 | 第 1 轮顺序 | 第 2、3 轮顺序 | short 完成时刻 | long 完成时刻 |
+|---|---|---|---:|---:|
+| FCFS（本人记录） | L → M → S | L → M → S | 540 ms | 460 ms |
+| SJF（成员 A 记录） | L → M → S | S → M → L | 220 ms | 540 ms |
+
+两种策略都允许一次计算连续进行到主动让出或退出。第二轮队首发生变化，说明即使没有时间片抢占，入队规则仍会改变各进程的完成顺序。这里比较的是两位成员各自记录的调度次序，统一环境下的性能对照采用第 4.6 节的数据。
+
+##### （8）从行为验证到性能比较
+
+`sjf.c` 中的忙等待会在经过目标时长后结束，进程被换下期间全局时钟也在继续走。RR 下 long 再次得到 CPU 时，可能只需检查一次时钟就接近本轮的结束条件。因此，两次运行虽然指定了相同的毫秒数，实际完成的循环次数却未必相同。不能用 370 ms 和 540 ms 的差值直接估算 RR 的吞吐量优势。
+
+为了检查这一点，我进一步对照了成员 C 在[第 4.6 节](#46-五种调度算法的定量比较)记录的固定工作量实验。每组工作量由循环次数决定，等待时间按每次入队至获选的间隔累计。以下时间单位为 ms，切换次数取三次运行的平均值。
+
+| 负载 | 策略 | 平均首次响应 | 平均就绪等待 | 平均周转 | 整组完成用时 | 实际切换次数 |
+|---|---|---:|---:|---:|---:|---:|
+| 三个等长任务 | RR | 49.7 | 337.0 | 520.5 | 551.2 | 12.0 |
+| 三个等长任务 | FCFS | 184.5 | 184.5 | 367.7 | 549.8 | 3.0 |
+| 长任务排在最前 | RR | 47.5 | 236.8 | 490.4 | 760.9 | 14.0 |
+| 长任务排在最前 | FCFS | 345.8 | 345.8 | 598.1 | 757.1 | 3.0 |
+
+等长任务下，RR 让后两个进程更早获得 CPU，但它们随后仍需反复排队。FCFS 让第一个和第二个任务依次完成，因此在这组测试中平均周转时间更短。换成长任务排在最前的负载后，FCFS 的短任务需要等待很久，RR 的平均周转时间反而缩短了 $598.1-490.4=107.7$ ms。与此同时，两组策略完成全部混合任务的用时只差 3.8 ms。这个差异说明CPU 的分配方式会直接影响各进程的响应时间和周转时间，即使整组任务结束的时间接近。
+
+##### （9）复杂度、适用场景与局限
+
+FCFS 的入队、选择和指定节点出队均为 $O(1)$，无需遍历队列、按优先级查找或保存历史预测值。普通进程的 tick 回调也只需常数时间。实现简单，适合能够估计执行上限、主动结束或定期阻塞的批处理任务。
+
+长任务排在前面时，后续的短任务可能一起等待，这就是本次 short 每轮等待 160 ms 所表现出的护航效应。如果当前进程陷入无限计算，又没有阻塞、主动让出、退出或其他合法调度请求，FCFS 无法保证后续进程在有限时间内获得 CPU。RR 用周期性的调度机会改善这种情况，代价是同样的计算过程中通常会发生更多次上下文切换。
+
+#### 4.4.3 抢占式固定优先级调度算法
 
 **负责人：2413788-张旗庭**
 
@@ -1216,7 +1982,7 @@ Stride 则关注按权重分配长期 CPU 份额，而不是优先执行最短�
 
 在第四轮 AI 辅助开发中，根据上述设计制定实现规范及 Prompt，新增 `kern/schedule/priority_sched.c` 和 `priority_sched.h`，实现独立的固定优先级调度类。同时新增 `user/priority_fixed.c`，用于验证同级轮转、严格优先级、唤醒抢占及主动降级后的抢占行为。
 
-该方案复用已有进程控制块、运行队列和调度类接口，无需修改通用调度框架的核心逻辑。完整 Prompt 及开发记录见 `report/prompt.md`。
+该方案复用已有进程控制块、运行队列和调度类接口，无需修改通用调度框架的核心逻辑。完整 Prompt 及开发记录见 [成员 C 的开发记录](prompt.md#2413788-张旗庭)。
 
 ##### （2）核心函数的设计与实现
 
@@ -1451,13 +2217,26 @@ init check memory pass.
 
 综合上述结果，固定优先级调度算法正确实现了严格优先级选择、同级时间片轮转、高优先级唤醒抢占及主动降低优先级后的抢占机制，并能够与现有调度框架、进程管理及内存管理模块正常配合。
 
-##### （5）五种调度算法的定量比较
+### 4.5 公共问题修复与集成验证
 
-为满足 Challenge 1 中关于不同调度算法定量分析的要求，本人在第五轮 AI 辅助开发中新增统一性能测试程序 `user/sched_benchmark.c`，对 RR、Stride、FCFS、SJF 和固定优先级五种调度算法进行对比实验。
+成员 C 在第 4.3.7 节记录了评分提前终止和物理页回收异常的复现过程。成员 A 结合这些记录修复了时钟终止条件和内核堆分配器，保留了原有评分脚本、断言和调度策略。
 
-**测试负载与实验设计**
+| 问题 | 修复措施 | 回归结果 |
+|------|----------|----------|
+| 评分时两个调度类检查已通过，但 `priority` 来不及退出 | [001521a](https://github.com/chiyi-creator/OS-Lab/commit/001521a) 将 `DEBUG_GRADE` 的超时上限独立设为 500 tick（约 5 s），让运行超过 2 s 的子进程完成退出和回收 | 两位成员的最终评分均为 60/60 |
+| `matrix` 和 `forktest` 结束后空闲物理页分别少 2 页和 3 页 | [0410172](https://github.com/chiyi-creator/OS-Lab/commit/0410172) 让 SLOB 归还整页空闲且按页对齐的块。[0e418ac](https://github.com/chiyi-creator/OS-Lab/commit/0e418ac) 将链表起点的读取移入关中断保护范围，摘链后再在临界区外释放物理页 | RR、Stride、SJF 各运行两项测试，六次检查的空闲页数均从 31533 恢复到 31533 |
 
-为保证不同调度算法之间的可比性，实验采用相同的任务创建顺序、任务数量和计算工作量。每组测试包含三个子进程，通过固定次数的计算操作模拟 CPU 密集型任务，而不是简单地根据全局时钟进行忙等待。
+成员 A 的[集成回归记录](prompt.md#9-slob-链表保护与最终回归)和成员 C 的[评分截图](images/member3/全部通过.png)相互印证。[评分脚本](../code/tools/grade.sh)分别检查 RR、Stride、`priority` 用户程序输出和内核初始化输出。SJF、FCFS 与固定优先级的行为由第 4.4 节的独立用例验证。
+
+### 4.6 五种调度算法的定量比较
+
+**测试程序与数据分析由张旗庭（2413788）完成。**
+
+第 4.4 节用各自的测试程序检查策略是否按预期运行。为比较五种策略下同一批作业的响应和等待时间，这里统一使用[固定工作量测试程序](../code/user/sched_benchmark.c)。`sjf.c` 按时钟经过的时间结束每轮计算，进程被抢占时计时仍会继续。这里的每个作业必须做完指定次数的计算，进程在队列中的等待另行计时。
+
+#### 4.6.1 测试负载与实验设计
+
+每组均由父进程按相同顺序创建三个子进程。子进程完成计算后通过退出码返回校验和，父进程回收后统一输出。
 
 具体测试负载如下：
 
@@ -1465,17 +2244,17 @@ init check memory pass.
 |----------|------------|----------|
 | 等长任务（equal） | 每个任务执行 6500 万次计算 | 比较公平性、响应时间及调度开销 |
 | 长短混合任务（mixed） | 分别执行 1.7 亿、3000 万、7000 万次计算 | 分析长任务对后续短任务的影响 |
-| 多轮 CPU Burst（history） | 每个任务执行三轮计算，每轮分别为 6800 万、1500 万、3500 万次，轮次之间主动 yield | 验证 SJF 的历史预测机制 |
+| 多轮 CPU Burst（history） | 三个任务每轮分别执行 6800 万、1500 万、3500 万次，各运行三轮，前两轮结束后主动 yield | 验证 SJF 的历史预测机制 |
 | 动态设置权重（weighted-live） | 每个任务执行 2.2 亿次计算，首次运行后分别设置优先级为 1、2、3 | 观察实际用户程序设置优先级后的调度行为 |
-| 预置权重（weighted-ready） | 每个任务执行 2.2 亿次计算，首次入队前预置优先级为 1、2、3 | 排除默认优先级对初始调度的影响 |
+| 预置权重（weighted-ready） | 每个任务执行 2.2 亿次计算，临时诊断内核在首次入队前预置优先级为 1、2、3 | 排除默认优先级对初始调度的影响 |
 
 每种调度算法进行三次独立运行，每次包含上述五组负载，共完成 75 组测试，涉及 225 个子进程。所有任务均完成规定的计算工作量，计算结果的校验和全部匹配，各组测试均通过内存回收检查。
 
 各组任务均在第一次选择目标任务之前完成入队，三个任务的到达时间最大差值约为 0.817 ms，可以近似视为同时到达。
 
-**性能指标与测量方法**
+#### 4.6.2 性能指标与测量方法
 
-为获得较为准确的调度数据，在独立的临时测试副本中加入统一的内核诊断代码，记录进程入队、被选中、时钟节拍及退出等事件，测试结束后再集中输出。该诊断代码未混入最终提交的内核生产代码。
+仓库中的 `sched_benchmark.c` 输出每个任务的工作量、校验和以及每组的总耗时。`weighted-live` 和 `weighted-ready` 在用户程序中都由子进程首次运行后调用 `lab6_setpriority()`。两组的区别来自测试用的临时内核副本，它仅对 `weighted-ready` 在首次入队前预置权重。该副本还记录了入队、获选、时钟节拍和退出事件。仅运行仓库中的用户程序，无法直接得到预置权重的对照结果和下列逐进程统计。
 
 本实验主要采用以下性能指标：
 
@@ -1505,7 +2284,7 @@ $$
 
 以下性能数据均来自三次主实验的平均值，时间单位为 ms，吞吐量单位为任务/秒。
 
-**等长 CPU 密集型任务对比**
+#### 4.6.3 等长 CPU 密集型任务
 
 | 调度算法 | 平均响应时间 | 平均等待时间 | 平均周转时间 | 总完成时间 | 吞吐量 | 实际切换次数 |
 |----------|-------------:|-------------:|-------------:|-----------:|-------:|-------------:|
@@ -1521,7 +2300,7 @@ FCFS 和 SJF 则采用非抢占式调度，在当前等长且初始预测值相�
 
 此外，RR 和 Stride 在该场景下均选中目标进程 12 次，但实际切换次数分别为 12 次和 9 次。这说明调度器选中进程并不一定意味着发生上下文切换，同一进程也可能被再次选中。
 
-**长短混合任务对比**
+#### 4.6.4 长短混合任务
 
 | 调度算法 | 平均响应时间 | 平均等待时间 | 平均周转时间 | 最长等待时间 | 总完成时间 | 实际切换次数 |
 |----------|-------------:|-------------:|-------------:|-------------:|-----------:|-------------:|
@@ -1537,7 +2316,7 @@ RR 和 Stride 通过时间片轮转，使短任务能够在长任务执行期间
 
 理论上，SJF 应优先执行短任务，但本实验中的 SJF 使用历史 CPU Burst 预测下一次执行长度。由于新进程没有历史运行记录，初始预测值均为 1 个 tick，因此首次调度时无法区分长短任务，实际表现与 FCFS 接近。这体现了理论调度算法与实际预测型实现之间的差异。
 
-**多轮 CPU Burst 任务对比**
+#### 4.6.5 多轮 CPU Burst 任务
 
 | 调度算法 | 平均响应时间 | 平均等待时间 | 平均周转时间 | 最长等待时间 | 总完成时间 | 实际切换次数 |
 |----------|-------------:|-------------:|-------------:|-------------:|-----------:|-------------:|
@@ -1547,13 +2326,13 @@ RR 和 Stride 通过时间片轮转，使短任务能够在长任务执行期间
 | SJF | 141.3 | 342.3 | 673.3 | 421.0 | 993.4 | 8.0 |
 | 固定优先级 | 48.4 | 509.6 | 941.0 | 599.1 | 1294.9 | 28.3 |
 
-为进一步观察 SJF 的预测效果，每个任务执行三轮不同长度的 CPU Burst，并在轮次之间主动调用 `yield()`，使调度器能够根据已有运行记录更新预测值。
+三个任务各执行三轮，每个任务在各轮的计算量保持不变，任务之间的计算量不同。前两轮结束时主动调用 `yield()`，使调度器能用刚结束的 CPU Burst 更新下一轮预测。
 
 实验结果表明，与 FCFS 相比，SJF 的平均等待时间从 583.7 ms 降至 342.3 ms，减少约 41.4%；平均周转时间从 914.9 ms 降至 673.3 ms，减少约 26.4%。
 
 进一步检查调度轨迹可知，SJF 在第一轮仍然按照相同的初始预测值及入队顺序进行选择，但积累历史运行信息后，能够优先选择预测 Burst 较短的任务，从而缩短整体平均等待时间和周转时间。这验证了历史 CPU Burst 预测机制的实际作用。
 
-**不同优先级下的 CPU 资源分配对比**
+#### 4.6.6 不同优先级下的 CPU 资源分配
 
 为排除新进程首次以默认优先级参与调度的影响，在独立诊断副本中预置三个任务的优先级分别为 1、2、3，并统计前 30 个 CPU tick 的分配情况。该时间窗口内所有任务均尚未退出，三次独立运行得到的结果完全一致。
 
@@ -1579,7 +2358,7 @@ RR 和 Stride 通过时间片轮转，使短任务能够在长任务执行期间
 
 需要注意的是，各任务最终均完成相同的计算工作量。因此，应在多个进程共同处于可运行状态的时间窗口内比较 CPU 分配比例，而不能仅凭所有任务完成后的累计 CPU 时间判断调度公平性。
 
-**实验结果综合分析与测量局限**
+#### 4.6.7 实验结果与测量局限
 
 综合不同负载下的实验结果，抢占式调度算法在首次响应时间方面表现较好，而非抢占式调度算法通常具有更少的进程切换次数。SJF 在积累有效历史信息后能够缩短平均等待时间，Stride 能够实现比例份额分配，固定优先级则能够保证高优先级任务优先获得执行机会。
 
@@ -1587,7 +2366,7 @@ RR 和 Stride 通过时间片轮转，使短任务能够在长任务执行期间
 
 此外，内核诊断代码会引入少量时间戳读取和事件记录开销，QEMU 的运行速度也会受到宿主机负载影响。本实验对五种调度算法采用相同的测量方式，并保留三次主实验的全部结果，但相关数据主要用于分析当前 ucore 实现的调度行为及相对性能，不应将其视为不同调度算法在任意运行环境下的绝对性能排名。
 
-##### （6）算法优缺点及适用范围
+#### 4.6.8 算法优缺点及适用范围
 
 结合上述定量实验结果，对五种调度算法的优缺点及适用范围进行总结：
 
@@ -1599,11 +2378,9 @@ RR 和 Stride 通过时间片轮转，使短任务能够在长任务执行期间
 | SJF | 预测准确时能够降低平均等待时间和周转时间 | 依赖 CPU Burst 预测，长任务可能发生饥饿 | 运行时间可估计或具有重复执行规律的任务 |
 | 固定优先级 | 能够及时响应高优先级任务，同级进程具有轮转公平性 | 低优先级进程可能长期得不到 CPU | 具有明确任务优先级和响应要求的系统 |
 
-
-
 ---
 
-## 五、实验总结与收获：
+## 五、实验总结与收获
 
 ### 5.1 对操作系统的理解
 
@@ -1619,7 +2396,11 @@ RR 和 Stride 通过时间片轮转，使短任务能够在长任务执行期间
 
 #### 2号成员：张祎然 2412419
 
-> 待本人填写。
+刚开始读 `proc.c` 时，我把 `PROC_RUNNABLE` 理解成“在就绪队列里等着运行”。实际跟踪 P1 的一次轮转后，我发现正在占用 CPU 的 P1 也处于这个状态。要判断它是不是还挂在队列里，还得去看 `run_link` 和 `proc->rq`。尤其是只有 P1 可运行的时候，一次调度前后的 PID 完全一样，中间却要经历重新入队、选中、出队，计数也要从 0 变到 1 再回到 0。这让我理解了为什么 `pick_next()` 必须保留候选进程，交给框架统一摘链。
+
+写完 RR 再写 FCFS 时，最值得比较的是两段 tick 回调。两种策略都选择队首，第一轮都是 long 最先运行。在 RR 下，long 到 120 ms 才结束第一轮，medium 在 50 ms 就已经开始。在 FCFS 下，时钟同样经过 50 ms，medium 直到 long 在 100 ms 主动让出后才开始。结合中断返回路径，我才把时钟到达、提出调度请求、选择候选者和真正切换上下文这四件事区分开来。
+
+另一个收获来自 RR 结果里那组看起来矛盾的数字。单核上三个进程合计打印了 570 ms 的 `CPU`，全部进程却在 370 ms 内完成了。重新按每轮的起止时刻计算，才发现 long 第一轮在等待另外两个进程时，自己的计时也一直在走。后来再看小组按固定循环次数完成的测试，我会先确认测量起点和终点，以及某个进程被换下时计时是否暂停，再决定一组数据能用来回答什么问题。
 
 #### 3号成员：张旗庭 2413788
 
@@ -1641,7 +2422,13 @@ RR 和 Stride 通过时间片轮转，使短任务能够在长任务执行期间
 
 #### 2号成员：张祎然 2412419
 
-> 待本人填写。
+我把自己负责的开发分为：我先让 AI 帮我分析已有代码，之后分别完成 RR 和 FCFS 的实现。只读分析阶段先让 AI 找出每个接口由谁调用、测试怎样构造参数、哪些文件属于其他成员。确定这些条件后，再分别要求它给出 RR 的 TODO 1～24 和 FCFS 的 TODO 25～40。每一批的五个函数和调度类一起看，我可以从同一个 PCB 的入队一直推演到下一次获得 CPU，再填写对应代码。
+
+我发现提示词中写清楚“以项目里的调用者为准”很有必要。比如 `sched_init()` 正常启动时会先配置时间片上限，只看这一处很容易漏掉独立测试。把 `test_lab6.c` 也列进审查范围后，可以看到测试会清零局部队列、直接初始化，还会在模拟 PCB 尚未出队时调用 tick。这两处细节分别影响了 `RR_init()` 的默认值处理和 `RR_proc_tick()` 的参数检查。
+
+保存代码后，我要求 AI 重新读取实际文件，把每个检查结论对应到代码位置。手动验证时一次只执行一条命令，先看对象能否生成，再看整个内核能否链接，最后核对启动名称和进程输出。第一次在仓库根目录找不到 Make 目标，错误来自工作目录。后来的启动取指缺页发生在调度器初始化之前。这两次经历让我学会先找出程序最后正常执行到了哪一步，再决定要检查哪个模块。
+
+整理结果时，我还要核实每次运行用的镜像。两次测试都依赖临时副本中的低地址映射，所以报告保留了映射范围、QEMU 版本和当时的编译参数。小组合并公共修复后的完整评分则引用成员 A、C 的小组测试结果。这样回看实验过程时，能够区分我亲自执行的命令、根据源码作出的推演和其他成员提供的实测结论。
 
 #### 3号成员：张旗庭 2413788
 

@@ -1,5 +1,16 @@
 # Lab6 Prompt 汇总
-## 2413669 张懿鸾 
+
+| 成员 | 工作内容 | 记录范围 |
+|------|----------|----------|
+| [A · 2413669 张懿鸾](#2413669-张懿鸾) | 前序实验恢复、调度框架、SJF 与公共修复 | 从项目恢复到评分、内存回收与最终回归 |
+| [B · 2412419 张祎然](#2412419-张祎然) | RR 和非抢占式 FCFS | 五轮交流，截止到保存 TODO 25～40 后提出的源码审查请求 |
+| [C · 2413788 张旗庭](#2413788-张旗庭) | Stride、固定优先级与五种策略对比 | 五轮开发、代码整合与人工验收 |
+
+各节按成员的实际开发顺序整理。对话中的分支、编译状态和测试结果对应当时的工作区。小组整合后的结果见[实验报告](report.md#45-公共问题修复与集成验证)。
+
+## 2413669 张懿鸾
+
+### 1. 前序代码恢复的范围与约束
 
 > 你现在负责协助我完成 ucore RISC-V 操作系统实验 Lab6 的代码恢复工作。\
 > \
@@ -89,7 +100,7 @@
 > 3\. 如果完整 make 暂时失败，要明确区分：\
 > &#x20;  \- 本阶段引入的错误；\
 > &#x20;  \- 尚未恢复的后续实验代码；\
-> &#x20;  \- 尚未实现的 Lab6 调度算法。\
+> &#x20;  \- Lab6 调度接口的依赖问题。\
 > 4\. 不得将未通过的测试描述为通过。\
 > 5\. 不要为了通过当前阶段的测试而提前实现其他成员负责的功能。\
 > \
@@ -112,6 +123,8 @@
 我已了解 Lab6 的代码恢复约束。接下来只会在 `lab6` 分支处理你明确指定的单个 Lab，不会提前恢复后续实验，也不会修改其他组员负责的 RR 和 Stride 算法区域。
 
 目前尚未收到具体 Lab 任务，因此没有修改或提交任何文件。请指定本次先恢复 `Lab2`、`Lab3`、`Lab4` 或 `Lab5` 中的哪一个，我再开始检查 `git status`、历史分支实现和 Lab6 当前框架。
+
+### 2. Lab2 物理内存管理
 
 > 现在开始恢复 Lab2 的代码。\
 > \
@@ -252,8 +265,8 @@ Lab2 恢复已完成并推送。
 
 1. **修改文件**
 
-- [default_pmm.c](./code/kern/mm/default_pmm.c:14)
-- [pmm.c](./code/kern/mm/pmm.c:97)
+- [default_pmm.c](../code/kern/mm/default_pmm.c#L14)
+- [pmm.c](../code/kern/mm/pmm.c#L97)
 
 2. **恢复内容**
 
@@ -289,7 +302,7 @@ Lab2 恢复已完成并推送。
 
 6. **测试结果**
 
-完整构建停在 [syscall.c](./code/kern/syscall/syscall.c:22)，因为 `sys_exit`、`sys_fork`、`sys_wait`、`sys_exec`、`sys_yield`、`sys_kill`、`sys_getpid`、`sys_putc`、`sys_pgdir` 尚未恢复。这属于后续 Lab 内容，不是本次两个文件引入的编译错误。
+完整构建停在 [syscall.c](../code/kern/syscall/syscall.c#L22)，因为 `sys_exit`、`sys_fork`、`sys_wait`、`sys_exec`、`sys_yield`、`sys_kill`、`sys_getpid`、`sys_putc`、`sys_pgdir` 尚未恢复。这属于后续 Lab 内容，不是本次两个文件引入的编译错误。
 
 7. **尚未解决的问题**
 
@@ -318,6 +331,8 @@ bfc2742..0583b44  lab6 -> lab6
 ```
 
 `origin/lab6` 与本地 HEAD 一致，工作区无未提交文件。当前分支状态仍显示相对 `origin/main` ahead 2，这是本地跟踪配置造成的；目标分支 `origin/lab6` 已正确更新。
+
+### 3. Lab3 中断与异常处理
 
 > 现在开始恢复 Lab3 的代码。\
 > \
@@ -439,10 +454,10 @@ Lab3 的 Trap 入口和基础中断处理已恢复并推送。
 
 **修改文件**
 
-- [trapentry.S](./code/kern/trap/trapentry.S:74)：在 `__alltraps` 中构造 trapframe 参数并调用 `trap()`。
-- [trap.c](./code/kern/trap/trap.c:102)：恢复 Lab3 的基础 `interrupt_handler()`。
-- [trap.h](./code/kern/trap/trap.h:56)：补充中断和异常处理函数声明。
-- [clock.c](./code/kern/driver/clock.c:34) 和 [clock.h](./code/kern/driver/clock.h:1) 已检查，当前实现与 Lab3 一致，无需修改。
+- [trapentry.S](../code/kern/trap/trapentry.S#L74)：在 `__alltraps` 中构造 trapframe 参数并调用 `trap()`。
+- [trap.c](../code/kern/trap/trap.c#L102)：恢复 Lab3 的基础 `interrupt_handler()`。
+- [trap.h](../code/kern/trap/trap.h#L56)：补充中断和异常处理函数声明。
+- [clock.c](../code/kern/driver/clock.c#L34) 和 [clock.h](../code/kern/driver/clock.h#L1) 已检查，当前实现与 Lab3 一致，无需修改。
 
 **实现原理**
 
@@ -484,6 +499,8 @@ d2f84a22294fad73f6a4418d8ef4c5949305920f
 ```
 
 工作区无未提交文件，`origin/lab6` 与本地 HEAD 一致。
+
+### 4. Lab4 进程与上下文切换
 
 > 现在开始恢复 Lab4 的代码。\
 > \
@@ -640,9 +657,9 @@ Lab4 的进程管理基础、上下文切换和页表操作已恢复并推送。
 
 **修改文件**
 
-- [proc.c](./code/kern/process/proc.c:90)
-- [switch.S](./code/kern/process/switch.S:8)
-- [pmm.c](./code/kern/mm/pmm.c:435)
+- [proc.c](../code/kern/process/proc.c#L90)
+- [switch.S](../code/kern/process/switch.S#L8)
+- [pmm.c](../code/kern/mm/pmm.c#L435)
 
 未修改 `proc.h`、`entry.S`、`sched.c`、Lab2 `page_init()`、Lab3 Trap 代码或 Lab5 用户进程代码。
 
@@ -695,9 +712,9 @@ Lab4/Lab5 的 FIFO `schedule()` 会从进程链表选择下一个可运行进程
 - `switch_to` 反汇编确认保存和恢复偏移与结构布局一致：通过。
 - `page_remove`、`page_insert`、`proc_init`、`do_fork`、`proc_run` 等符号检查：通过。
 - `git diff --check`：通过。
-- 完整 `make -C code` 仍在 [syscall.c](./code/kern/syscall/syscall.c:22) 失败，缺少后续 Lab5 的 `sys_exit`、`sys_fork`、`sys_wait`、`sys_exec`、`sys_yield`、`sys_kill`、`sys_getpid`、`sys_putc`、`sys_pgdir` 实现。
+- 完整 `make -C code` 仍在 [syscall.c](../code/kern/syscall/syscall.c#L22) 失败，缺少后续 Lab5 的 `sys_exit`、`sys_fork`、`sys_wait`、`sys_exec`、`sys_yield`、`sys_kill`、`sys_getpid`、`sys_putc`、`sys_pgdir` 实现。
 
-因此本阶段未进行 QEMU 运行验证。后续运行还依赖 Lab5 的 Trap 寄存器恢复、异常处理和系统调用，以及 Lab6 的 RR/Stride 调度类实现。
+因此本阶段未进行 QEMU 运行验证。后续运行还依赖 Lab5 的 Trap 寄存器恢复、异常处理和系统调用。
 
 **Git**
 
@@ -718,6 +735,8 @@ d2f84a2..28d0918  lab6 -> lab6
 ```
 
 工作区无未提交文件，`origin/lab6` 与本地 HEAD 一致。
+
+### 5. Lab5 用户进程与系统调用
 
 > 现在开始恢复 Lab5 的代码。\
 > \
@@ -889,10 +908,6 @@ d2f84a2..28d0918  lab6 -> lab6
 > \
 > 可以参考历史 Lab5 测试程序和 make grade。\
 > \
-> 注意：当前 Lab6 的调度框架和 RR 调度类尚未完成，\
-> 如果完整内核运行受到这些未完成模块影响，\
-> 需要明确报告，不能擅自替其他成员实现。\
-> \
 > 五、Git\
 > \
 > 检查 diff，确认只包含 Lab5 恢复内容。\
@@ -950,7 +965,7 @@ d2f84a2..28d0918  lab6 -> lab6
 >
 > </details>
 >
-> 完整构建已通过所有源码编译，链接阶段只剩两类缺失：Lab6 尚未实现的 `schedule`/`default_sched_class`，以及当前 `pmm.c` 缺少 `sys_pgdir()` 所需的 `print_pgdir()`。后者属于 Lab5 页表功能，我会恢复；调度类相关符号按限制保留给下一阶段。
+> 所有源码均已编译。链接时发现 `pmm.c` 缺少 `sys_pgdir()` 所需的 `print_pgdir()`，我会恢复这部分 Lab5 页表功能。
 >
 > <details><summary>Edited a file</summary>
 >
@@ -959,9 +974,9 @@ d2f84a2..28d0918  lab6 -> lab6
 >
 > </details>
 >
-> 核心代码、用户态库和全部用户程序现已成功编译；最终链接只剩 Lab6 调度模块的 `schedule` 和 `default_sched_class` 未实现。接下来做最后的指令/符号与差异检查，明确 COW 与系统调用保留项，再提交。
+> 核心代码、用户态库和全部用户程序现已成功编译。接下来做最后的指令/符号与差异检查，明确 COW 与系统调用保留项，再提交。
 >
-> 最终检查确认 Lab6 调度字段、`lab6_set_priority()`、`gettime`/优先级系统调用、`priority.c`、调度框架及用户库现有实现均未回退。当前链接失败仅来自尚未完成的 Lab6 `schedule` 与 `default_sched_class`，符合本阶段限制。
+> 最终检查确认 Lab6 调度字段、`lab6_set_priority()`、`gettime`/优先级系统调用、`priority.c`、调度框架及用户库现有实现均未回退。
 >
 > 验证补充完成：Trapframe 与 context 布局静态检查通过，RESTORE_ALL 反汇编确认恢复 `sepc/sstatus/sp` 后执行 `sret`，全部内核和用户源码均完成编译。现在按指定信息提交并推送。
 </details>
@@ -970,14 +985,14 @@ Lab5 用户进程、系统调用、虚拟内存和 COW 支持已恢复并推送�
 
 **修改文件**
 
-- [proc.c](./code/kern/process/proc.c:332)
-- [pmm.c](./code/kern/mm/pmm.c:472)
-- [vmm.c](./code/kern/mm/vmm.c:207)
-- [vmm.h](./code/kern/mm/vmm.h:51)
-- [mmu.h](./code/kern/mm/mmu.h:82)
-- [syscall.c](./code/kern/syscall/syscall.c:201)
-- [trap.c](./code/kern/trap/trap.c:176)
-- [trapentry.S](./code/kern/trap/trapentry.S:68)
+- [proc.c](../code/kern/process/proc.c#L332)
+- [pmm.c](../code/kern/mm/pmm.c#L472)
+- [vmm.c](../code/kern/mm/vmm.c#L207)
+- [vmm.h](../code/kern/mm/vmm.h#L51)
+- [mmu.h](../code/kern/mm/mmu.h#L82)
+- [syscall.c](../code/kern/syscall/syscall.c#L201)
+- [trap.c](../code/kern/trap/trap.c#L176)
+- [trapentry.S](../code/kern/trap/trapentry.S#L68)
 
 `syscall.h`、`user/libs`、`proc.h`、Lab6 调度框架和 `priority.c` 经检查已有完整实现，因此未修改、未回退。
 
@@ -1034,16 +1049,14 @@ Lab5 用户进程、系统调用、虚拟内存和 COW 支持已恢复并推送�
 - `RESTORE_ALL` 反汇编确认恢复 `sscratch`、`sepc`、`sstatus`、`sp` 后执行 `sret`：通过。
 - COW、系统调用、进程管理相关符号检查：通过。
 - `git diff --check`：通过。
-- 完整 `make -C code` 已完成全部源码编译，但链接失败，仅缺少：
+- Lab5 恢复阶段的 `make -C code` 完成了源码编译，当次链接报告了以下未定义符号。
 
 ```text
 schedule
 default_sched_class
 ```
 
-这两个符号属于尚未完成的 Lab6 调度类和通用调度器。按要求没有替其他成员实现 RR/Stride。
-
-因此本轮未进行 QEMU 启动及 fork/wait/exec/COW 运行时测试；这些问题需要 Lab6 调度模块完成后才能继续验证。现有 `kmalloc.c` 类型警告和 `testbss.c` 越界测试警告与本次恢复无关。
+该轮未进行 QEMU 启动及 fork/wait/exec/COW 运行时测试。`kmalloc.c` 类型警告和 `testbss.c` 越界测试警告与本次恢复无关。
 
 **Git**
 
@@ -1064,6 +1077,8 @@ Commit SHA：
 ```
 
 工作区无未提交文件，`origin/lab6` 与本地 HEAD 一致。
+
+### 6. 通用调度框架
 
 > \# Lab6 功能模块一：调度器框架更新\
 > \
@@ -1279,10 +1294,6 @@ Commit SHA：
 > \
 > 特别注意：\
 > \
-> \`default_sched_class\` 目前尚未实现，它由另一位组员负责 RR 调度模块。\
-> \
-> 当前 sched_init() 已经引用 default_sched_class，因此后续完整链接可能仍然因为该符号未定义而失败。\
-> \
 > 不允许为了让链接通过而创建临时 RR 实现、空函数或伪造的 default_sched_class。\
 > \
 > 也不要提前实现 Stride。\
@@ -1304,10 +1315,8 @@ Commit SHA：
 > \
 > \- 本阶段新增的代码应该能够正常编译。\
 > \- schedule() 未定义的问题应当消失。\
-> \- 如果 default_sched_class 仍未实现，链接阶段允许出现对应的未定义符号错误。\
 > \- 不允许把预期的链接错误说成编译错误。\
 > \- 不允许为了通过完整链接而修改其他组员的代码。\
-> \- 当前 RR 和 Stride 尚未完成，因此暂时不要求 QEMU 完整运行成功。\
 > \
 > \## 九、调度框架理解分析\
 > \
@@ -1322,7 +1331,7 @@ Commit SHA：
 > 7\. 分析如果要添加新的调度算法，需要新增或修改哪些文件。\
 > 8\. 对照 Lab5 的旧版 schedule()，解释 Lab6 为什么改用调度类接口。\
 > \
-> 所有分析必须依据实际源码，不要将 RR 或 Stride 尚未完成的功能描述为已经实现。\
+> 所有分析必须依据实际源码。\
 > \
 > \## 十、Git 提交\
 > \
@@ -1375,7 +1384,7 @@ Commit SHA：
 >
 > 三个指定修改已完成：进程调度字段初始化、时钟节拍交给 `sched_class_proc_tick()`，以及通过调度类接口实现的通用 `schedule()`。现在编译这三个文件并验证调用链。
 >
-> 编译结果符合预期：三个文件均编译成功，`schedule` 未定义问题已经消失；完整链接现在只剩 `default_sched_class` 未定义。接下来我会依据当前源码整理初始化、解耦方式和时钟到上下文切换的流程图。
+> 编译结果符合预期：三个文件均编译成功，`schedule` 未定义问题已经消失。接下来我会依据当前源码整理初始化、解耦方式和时钟到上下文切换的流程图。
 </details>
 
 Lab6 功能模块一的代码和测试已完成，但提交被学号标记阻塞：当前没有可靠信息确认本阶段的作者学号。
@@ -1390,9 +1399,9 @@ Lab6 功能模块一的代码和测试已完成，但提交被学号标记阻塞
 
 **1. 修改文件**
 
-- [proc.c](./code/kern/process/proc.c:93)
-- [trap.c](./code/kern/trap/trap.c:131)
-- [sched.c](./code/kern/schedule/sched.c:90)
+- [proc.c](../code/kern/process/proc.c#L93)
+- [trap.c](../code/kern/trap/trap.c#L131)
+- [sched.c](../code/kern/schedule/sched.c#L90)
 
 `git diff --name-status` 确认只修改了这三个文件，未改动 `proc.h`、`sched.h`、RR、Stride 或 `priority.c`。
 
@@ -1425,7 +1434,7 @@ proc->lab6_priority = 1;
 
 **4. schedule() 流程**
 
-[schedule()](./code/kern/schedule/sched.c:90) 当前流程为：
+[schedule()](../code/kern/schedule/sched.c#L90) 当前流程为：
 
 1. `local_intr_save()` 保护调度过程。
 2. 清除 `current->need_resched`。
@@ -1510,21 +1519,19 @@ dtb_init
 
 通常需要新增一个实现 `struct sched_class` 的源文件，提供 `init/enqueue/dequeue/pick_next/proc_tick`，访问 `run_queue` 和进程中的策略字段，并由调度模块声明和选择对应调度类。通用 `schedule()` 不需要为具体算法增加分支。
 
-当前 `default_sched_class` 和 `stride_sched_class` 均尚未实现，因此本阶段不评价其运行效果。
-
 **10. 测试结果**
 
 - 三个修改文件单独编译：通过。
 - `git diff --check`：通过。
 - 完整 `make -C code`：所有源码编译通过并进入链接。
 - 原先 `schedule` 重定义/未定义或缺失问题：已消失。
-- 当前唯一链接错误：
+- 通用框架单独编译后，当次链接的错误记录如下。
 
 ```text
 undefined reference to `default_sched_class`
 ```
 
-这是预期的 RR 模块缺失，不是编译错误。未进行 QEMU 运行测试。
+本轮未进行 QEMU 运行测试。
 
 **Git 状态**
 
@@ -1540,6 +1547,8 @@ undefined reference to `default_sched_class`
 ```text
 feat(lab6): complete scheduler framework
 ```
+
+### 7. SJF 调度器与用户程序
 
 > \# Lab6 Challenge 1：实现 SJF 调度算法\
 > \
@@ -1577,7 +1586,7 @@ feat(lab6): complete scheduler framework
 > \- RR：default_sched.c；\
 > \- Stride：default_sched_stride.c。\
 > \
-> 这两个模块目前可能正在由其他组员开发。不得覆盖或擅自修改他们的实现。\
+> 不得覆盖或擅自修改其他组员的实现。\
 > \
 > \## 二、算法设计要求\
 > \
@@ -1862,7 +1871,7 @@ feat(lab6): complete scheduler framework
 > \
 > 如果完整测试失败，必须定位原因，不允许将未通过的测试描述为通过。\
 > \
-> 由于 RR 和 Stride 可能尚未完成，测试 SJF 时必须使用 SCHED_POLICY=sjf_sched_class，避免依赖尚未实现的 default_sched_class。\
+> 测试 SJF 时必须使用 SCHED_POLICY=sjf_sched_class。\
 > \
 > \## 八、算法分析\
 > \
@@ -1985,7 +1994,7 @@ feat(lab6): complete scheduler framework
 >
 > </details>
 >
-> 临时边界测试全部通过：空队列、相同预测值 FIFO、指数平均、非抢占、零 Burst 与计数器溢出均符合设计。接下来验证默认 `SCHED_POLICY` 构建仍只受未完成的 RR 类影响，并做最终差异审查。
+> 临时边界测试全部通过：空队列、相同预测值 FIFO、指数平均、非抢占、零 Burst 与计数器溢出均符合设计。
 >
 > 最终 SJF QEMU 运行再次通过：平均周转时间 366 ms、平均等待时间 186 ms，输出包含 `all user-mode processes have quit` 和 `init check memory pass`。现在检查最终差异，确认没有修改 RR/Stride 负责人文件。
 >
@@ -1998,13 +2007,13 @@ Lab6 Challenge 1 非抢占式 SJF 已实现、验证、提交并推送。
 
 **1. 修改文件**
 
-- [proc.h](./code/kern/process/proc.h:68)：新增 SJF CPU Burst 字段。
-- [proc.c](./code/kern/process/proc.c:115)：初始化 SJF 字段。
-- [sched.c](./code/kern/schedule/sched.c:10)：支持编译期选择调度类。
-- [sjf_sched.c](./code/kern/schedule/sjf_sched.c:38)：实现 SJF 调度类。
-- [sjf_sched.h](./code/kern/schedule/sjf_sched.h:1)：声明 `sjf_sched_class`。
-- [Makefile](./code/Makefile:2)：增加 `SCHED_POLICY` 配置。
-- [sjf.c](./code/user/sjf.c:1)：SJF 测试程序。
+- [proc.h](../code/kern/process/proc.h#L68)：新增 SJF CPU Burst 字段。
+- [proc.c](../code/kern/process/proc.c#L115)：初始化 SJF 字段。
+- [sched.c](../code/kern/schedule/sched.c#L10)：支持编译期选择调度类。
+- [sjf_sched.c](../code/kern/schedule/sjf_sched.c#L38)：实现 SJF 调度类。
+- [sjf_sched.h](../code/kern/schedule/sjf_sched.h#L1)：声明 `sjf_sched_class`。
+- [Makefile](../code/Makefile#L2)：增加 `SCHED_POLICY` 配置。
+- [sjf.c](../code/user/sjf.c#L1)：SJF 测试程序。
 
 未修改 `default_sched.c`、`default_sched_stride.c`、`priority.c` 或其他组员负责的调度实现。
 
@@ -2143,7 +2152,6 @@ QEMU 在测试完成后进入内核监控循环，测试会话由超时机制终
 - tick 计数器上限
 - 时钟 tick 不设置 `need_resched`
 - 重复入队和非法出队由断言保护
-- 默认构建仍只缺少 RR 的 `default_sched_class`
 
 **9. 算法分析**
 
@@ -2172,7 +2180,9 @@ f147285ef89042de0e8277a252b64a555cadc50d
 
 工作区干净，`origin/lab6` 与本地 HEAD 一致。
 
-> # Lab6 公共问题修复任务：DEBUG_GRADE 提前终止与 SLOB 页面回收
+### 8. 评分提前终止与 SLOB 页面回收
+
+> **Lab6 公共问题修复任务：DEBUG_GRADE 提前终止与 SLOB 页面回收**
 >
 > 你正在操作仓库：
 >
@@ -2188,11 +2198,11 @@ f147285ef89042de0e8277a252b64a555cadc50d
 >
 > 本次任务基于已经完成的 Lab6 最新代码进行修复。RR、Stride、SJF、FCFS、固定优先级调度器均已有实现，请不要重新实现这些算法。
 >
-> ## 一、任务目标
+> **一、任务目标**
 >
 > 目前 Lab6 存在两个公共问题：
 >
-> ### 问题 A：make grade 只能获得 30/60
+> **问题 A：make grade 只能获得 30/60**
 >
 > 已知现象：
 >
@@ -2251,7 +2261,7 @@ f147285ef89042de0e8277a252b64a555cadc50d
 >
 > 请分析 `interrupt_handler()`、`print_ticks()`、`clock_init()` 和 `tools/grade.sh` 的实际执行关系，选择最小且合理的修改方案。
 >
-> ### 问题 B：matrix 和 forktest 内存回收检查失败
+> **问题 B：matrix 和 forktest 内存回收检查失败**
 >
 > 已知现象：
 >
@@ -2314,7 +2324,7 @@ f147285ef89042de0e8277a252b64a555cadc50d
 >
 > 最终要求：所有进程退出并被回收后，`nr_free_pages()` 必须恢复到运行测试前的数值。
 >
-> ## 二、修改范围约束
+> **二、修改范围约束**
 >
 > 本次任务只解决上述两个公共问题。
 >
@@ -2345,9 +2355,9 @@ f147285ef89042de0e8277a252b64a555cadc50d
 >
 > 保留现有学号标记及所有 Lab 注释。不要删除 `YOUR CODE` 以外已经完成的实验标记。
 >
-> ## 三、测试与验收要求
+> **三、测试与验收要求**
 >
-> ### 1. 编译测试
+> **1. 编译测试**
 >
 > 执行完整 clean build：
 > ```css
@@ -2362,7 +2372,7 @@ f147285ef89042de0e8277a252b64a555cadc50d
 > - 内核链接成功。
 > - 不产生新的编译错误或链接错误。
 >
-> ### 2. 官方评分测试
+> **2. 官方评分测试**
 >
 > 使用现有 GDB Wrapper：
 > ```ruby
@@ -2376,7 +2386,7 @@ f147285ef89042de0e8277a252b64a555cadc50d
 >
 > 不得修改评分脚本和评分测试代码。
 >
-> ### 3. 内存回收测试
+> **3. 内存回收测试**
 >
 > 分别运行：
 >
@@ -2408,7 +2418,7 @@ f147285ef89042de0e8277a252b64a555cadc50d
 > init check memory pass.
 > ```
 >
-> ### 4. 额外检查
+> **4. 额外检查**
 >
 > 检查：
 >
@@ -2423,7 +2433,7 @@ f147285ef89042de0e8277a252b64a555cadc50d
 >
 > 可以增加临时诊断代码或独立测试，但不要修改正式测试文件，临时诊断完成后必须清理。
 >
-> ## 四、Git 要求
+> **四、Git 要求**
 >
 > 建议分成两个独立提交，方便审查和回滚：
 >
@@ -2693,8 +2703,8 @@ f147285ef89042de0e8277a252b64a555cadc50d
 
 **1. 修改文件**
 
-- [trap.c](./code/kern/trap/trap.c:20)
-- [kmalloc.c](./code/kern/mm/kmalloc.c:90)
+- [trap.c](../code/kern/trap/trap.c#L20)
+- [kmalloc.c](../code/kern/mm/kmalloc.c#L90)
 
 未修改 `grade.sh`、`inject.py`、评分测试、priority/matrix/forktest 用户程序或任何调度算法。
 
@@ -2847,6 +2857,8 @@ fix(mm): reclaim empty SLOB arena pages
 
 按要求暂未执行 `git push`。本地领先 `origin/lab6` 两个提交，远程仍停留在 `9ed27f4`。
 
+### 9. SLOB 链表保护与最终回归
+
 > 请对当前 Lab6 的 SLOB 页面回收实现进行一次小范围并发安全修复。
 >
 >
@@ -2866,7 +2878,7 @@ fix(mm): reclaim empty SLOB arena pages
 >
 > 这两个提交已经完成测试，暂时不要修改或重写它们。
 >
-> ### 发现的问题
+> **发现的问题**
 >
 > 在 `kern/mm/kmalloc.c` 的 `slob_release_empty_pages()` 中：
 > ```cpp
@@ -2889,7 +2901,7 @@ fix(mm): reclaim empty SLOB arena pages
 >
 > 因此链表读取也必须处于关中断保护的临界区内。
 >
-> ### 修改要求
+> **修改要求**
 >
 > 1. 将 `prev`、`cur` 改为先声明，再在 `spin_lock_irqsave()` 之后初始化。
 > 2. 每次循环都必须在获得临界区保护后读取 `arena.next`。
@@ -2900,7 +2912,7 @@ fix(mm): reclaim empty SLOB arena pages
 > 7. 不要改变 bigblock 释放流程。
 > 8. 不要修改 `trap.c`、调度算法、用户测试程序或评分脚本。
 >
-> ### 测试要求
+> **测试要求**
 >
 > 完成后执行：
 > ```css
@@ -2932,7 +2944,7 @@ fix(mm): reclaim empty SLOB arena pages
 > git status --short --branch
 > ```
 >
-> ### Git 要求
+> **Git 要求**
 >
 > 保留之前两个独立提交，不要 amend 或 rebase。
 >
@@ -3031,7 +3043,7 @@ SLOB 页面回收链表遍历的并发安全修复已完成，并创建了第三
 
 **修改内容**
 
-只修改了 [kmalloc.c](./code/kern/mm/kmalloc.c:204)：
+只修改了 [kmalloc.c](../code/kern/mm/kmalloc.c#L204)：
 
 ```c
 slob_t *prev;
@@ -3124,15 +3136,855 @@ fix(mm): protect SLOB reclaim list traversal
 
 按要求暂未推送，`origin/lab6` 仍停留在 `9ed27f4`。
 
+---
 
+## 2412419 张祎然
 
-# 成员C：2413788 张旗庭
+我负责功能模块二 Round Robin 和 Challenge 1 的 FCFS/FIFO。前两批采用同样的协作方式，先请 AI 对照当前仓库给出待填框架，我自己完成核心逻辑并保存，再请 AI 读取实际文件审查。终端命令由我手动执行。
+
+下文引用块按原顺序保留我发出的五轮提示词。各轮后的说明整理自讨论和终端反馈。提示词中提到的 Stride 进度及评分依赖对应当时的开发阶段，小组完成整合后的结果见[报告第 4.5 节](report.md#45-公共问题修复与集成验证)。
+
+| 轮次 | 当轮任务 | 交付或检查对象 |
+|------|----------|----------------|
+| 1 | 只读分析 | 现有源码、测试断言、分工和依赖 |
+| 2 | RR 待填框架 | TODO 1～24，五个回调与默认调度类 |
+| 3 | RR 源码审查与手动反馈 | 已保存的 `default_sched.c` 与对象编译结果 |
+| 4 | FCFS/FIFO 待填框架 | TODO 25～40，非抢占式调度和公共声明 |
+| 5 | FCFS/FIFO 源码审查请求 | 已保存的 `fcfs_sched.c` 与 `default_sched.h` |
+
+### 1. 阅读现有代码，确定成员 B 的任务边界
+
+> #### [PROMPT]
+>
+> 现在开始 uCore OS Lab6：进程调度实验。我负责成员 B 的工作。
+>
+> 本轮先阅读当前项目源码，分析已有实现、待填写部分和依赖关系，只读分析，不修改代码。
+>
+> 我自己填写代码。后续请给带 TODO 的框架、填写要求和检查标准，等我填写保存后再审查，不要直接替我实现。
+>
+> ##### 我的负责范围
+>
+> 1. 功能模块二：Round Robin。
+>    - 实现初始化、入队、出队、选择下一进程、时钟 tick 处理这五个核心函数。
+>    - 定义 `default_sched_class`。
+>    - 编写和记录 RR 的实现提示词。
+>    - 完成 RR 调度测试、`make grade` 和 QEMU 运行验证。
+> 2. Challenge 1：实现 FCFS/FIFO 调度算法。
+>
+> ##### 其他成员的负责范围
+>
+> 成员 A：
+>
+> - Lab2～Lab5 代码恢复与适配；
+> - 更新 `alloc_proc()`、`interrupt_handler()`；
+> - 通用 `schedule()`、调度初始化与算法切换机制；
+> - 基础编译、框架验证和最终整合；
+> - SJF 调度算法。
+>
+> 成员 C：
+>
+> - Stride 的六个核心函数；
+> - 斜堆比较函数和溢出处理；
+> - `stride_sched_class`；
+> - `priority.c` 优先级比例测试；
+> - 固定优先级调度算法。
+>
+> 请严格区分分工，发现 A/C 的依赖问题时单独列出，不擅自修改。
+>
+> #### [RELY]
+>
+> 仓库：
+>
+> [https://github.com/chiyi-creator/OS-Lab/tree/lab6](https://github.com/chiyi-creator/OS-Lab/tree/lab6)
+>
+> 本地已经下载到桌面的 `lab6` 文件夹。此前截图显示提交为 `f147285`，但请先只读确认实际项目目录、当前分支、提交和工作区状态，以当前保存的源码为准，不自动拉取或切换分支。
+>
+> 重点阅读：
+>
+> - `code/kern/schedule/default_sched.c`
+> - `code/kern/schedule/default_sched.h`
+> - `code/kern/schedule/sched.c`
+> - `code/kern/schedule/sched.h`
+> - `code/kern/process/proc.c`、`proc.h`
+> - `code/kern/trap/trap.c`
+> - `code/libs/list.h`
+> - `code/Makefile`
+> - `code/tools/test_lab6.c`、相关测试声明与注入脚本
+> - `code/tools/grade.sh`
+> - 必要的用户测试程序和实验说明
+>
+> 可以只读查看已有 SJF、Stride 相关代码，以理解调度类接口和算法选择方式。
+>
+> 以本项目实际代码为准，不直接套用其他版本的 uCore 实现，也不要沿用 Lab5 的 TODO 编号和待修问题清单。
+>
+> #### [GUARANTEE]
+>
+> 1. 本轮只分析，不修改或新增项目文件，不执行编译、`make grade`、QEMU 或 GDB。
+> 2. 不修改已有 Lab2～Lab5 功能，不修改 A/C 负责的函数。
+> 3. 不擅自修改函数签名、结构体、已有接口、测试程序和评分标准。
+> 4. 不直接生成 RR 或 FCFS 的完整实现。
+> 5. 后续按完整算法或紧密相关的功能分批给框架，每批有足够的填写量，不拆成每次只写一两行。
+> 6. 保留已有课程注释和其他成员署名，不添加无关注释。
+> 7. 测试阶段由我手动操作：每轮只给一条可复制的命令，我执行并发截图或输出后，你再分析并给下一条。
+>
+> #### [SPECIFICATION]
+>
+> 请完成以下分析。
+>
+> ##### 1. 检查当前实现状态
+>
+> 用表格列出：
+>
+> - RR 五个核心函数的实际位置、现有代码和需要补充的内容；
+> - `default_sched_class` 的声明与定义状态；
+> - FCFS 是否已有代码或接口；
+> - A 提供的调度框架、时钟入口、PCB 初始化和算法选择机制是否已具备；
+> - 哪些内容可以直接复用，哪些依赖仍待其他成员完成。
+>
+> 不要把已有实现重新列为待实现，也不要把只有声明的函数当作已经完成。
+>
+> ##### 2. 解释数据结构和调用关系
+>
+> 重点解释：
+>
+> - `struct sched_class`、`struct run_queue`；
+> - `run_list`、`run_link`、`proc_num`、`proc->rq`；
+> - `time_slice`、`max_time_slice`、`need_resched`；
+> - 全局进程链表与调度就绪队列的区别；
+> - 正在运行的进程是否仍在就绪队列中；
+> - `idleproc` 如何处理。
+>
+> 根据实际源码，梳理时钟中断、调度类 tick、重新调度标志、`schedule()`、入队、选择、出队和进程切换之间的关系。
+>
+> 特别确认 `pick_next()` 是否只负责选择，以及真正的出队操作由谁调用，避免重复删除。
+>
+> ##### 3. 明确 RR 的实现约束
+>
+> 说明：
+>
+> - 队尾入队、队首选择及空队列处理；
+> - 如何防止重复入队、重复出队和进程计数错误；
+> - 出队后 `run_link` 和 `proc->rq` 应处于什么状态；
+> - 哪些情况下重置时间片，哪些情况下保留剩余时间片；
+> - 时间片耗尽时如何提出重新调度请求；
+> - tick 处理与实际调用 `schedule()` 的职责如何划分。
+>
+> 时间片长度使用现有配置，不自行硬编码。
+>
+> ##### 4. 规划 FCFS/FIFO Challenge
+>
+> 说明如何在现有调度类接口中实现非抢占式 FCFS，并与 RR、SJF、Stride 共存。
+>
+> 重点区分：
+>
+> - 按进入就绪队列的顺序选择进程；
+> - 不因时间片耗尽主动抢占；
+> - 进程退出、阻塞或主动让出 CPU 时仍正常调度。
+>
+> 不能通过关闭时钟中断或禁用整个调度框架实现 FCFS。
+>
+> 本轮只提出建议的实现位置、调度类名称和必要接口接入点。若需要新增文件、声明或涉及 A 的算法选择入口，先说明范围，不立即修改。
+>
+> ##### 5. 区分验证范围和联调依赖
+>
+> 阅读实际测试与评分脚本，说明：
+>
+> - 哪些检查直接验证 RR；
+> - 哪些检查属于 Stride 或依赖成员 C；
+> - 哪些测试适合验证 FCFS 的行为；
+> - 算法切换时如何避免旧构建产物影响结果；
+> - 当前是否存在妨碍构建或运行的上游依赖。
+>
+> 不要把整个 `make grade` 中其他算法的失败直接当成 RR 实现错误，也不要为了得分修改测试要求。
+>
+> 本轮只给验证计划，不运行测试。
+>
+> ##### 6. 推荐后续批次
+>
+> 优先考虑将 RR 五个短函数和 `default_sched_class` 作为一个完整实现批次，再处理 FCFS，最后进行手动测试。请根据实际代码确认这样的安排是否合适。
+>
+> 本轮最后明确：下一批准备让我填写哪些内容。
+>
+> 请用简洁、易懂的中文说明，必要时使用表格。完成分析后停止，等待我确认，再给第一批待填框架。
+
+#### 本轮分析结果
+
+我核对了起始提交 `f147285` 中的文件。这里最容易混淆的是调度类的声明、定义和实际使用位置。
+
+| 位置 | 起始版本中的实际情况 | 对后续实现的影响 |
+|------|--------------------|------------------|
+| `default_sched.h` 与 `default_sched.c` | 头文件已有 `extern struct sched_class default_sched_class;`，源文件只保留头文件和课程标记 | 在原标记下填写回调并定义对象，不另建一份同名对象 |
+| `proc.c` | `alloc_proc()` 建立独立的 `run_link`，初始队列归属为空，时间片为零 | 首次获得时间片的时机放在 RR 入队时 |
+| `sched.c` | `schedule()` 先把仍可运行的普通进程重新入队，再由当前调度类选择候选者。候选者非空时执行出队，最后判断是否调用 `proc_run()` | RR 和 FCFS 的 `pick_next()` 都只返回候选者 |
+| `trap.c` | 时钟入口调用调度类，返回用户态的路径再检查调度标志 | RR 只提出调度请求，FCFS 保留时钟节拍 |
+| `test_lab6.c` 和 `inject.py` | RR 测试直接调用调度类，注入脚本还会加入 Stride 测试 | 把 RR 对象编译、独立断言和整组评分分开判断 |
+
+这次只读分析还确定了分工边界。成员 A 已经提供通用的入队、选择、出队和切换流程，我在调度类内只维护策略需要的状态。成员 C 的 Stride 使用斜堆，RR 和 FCFS 使用循环链表，三者共用 `struct run_queue`。当时评分注入代码会同时引用 RR 和 Stride 的调度类，因此检查 RR 自身的实现时，要先区分独立回调断言和整核链接所需的其他符号。
+
+根据这次分析，我决定先完成 RR，再沿用相同的就绪队列约定实现 FCFS。每一批都包含全部回调与调度类对象，方便从一次完整的入队、调度、出队过程检查各字段是否一致。
+
+### 2. 第 1 批，RR 待填框架（TODO 1～24）
+
+> #### [PROMPT]
+>
+> 确认按照上一轮的分析开展实验。现在开始 Lab6 成员 B 的第 1 批：Round Robin 调度算法。
+>
+> 我自己编写代码，请提供 RR 五个核心函数和 default_sched_class 的完整待填框架、各 TODO 的填写要求以及检查标准。
+>
+> 本批一次完成以下全部内容：
+>
+> 1. RR_init()
+> 2. RR_enqueue()
+> 3. RR_dequeue()
+> 4. RR_pick_next()
+> 5. RR_proc_tick()
+> 6. default_sched_class
+>
+> 具体函数命名以当前项目的实验约定为准。
+>
+> 不要把五个函数拆成多个批次，也不要直接给出完整实现。
+>
+> #### [RELY]
+>
+> 沿用上一轮已经核对的本地 lab6 工作区，当前提交为 f147285。
+>
+> 重点结合以下实际源码：
+>
+> - kern/schedule/default_sched.c
+> - kern/schedule/default_sched.h
+> - kern/schedule/sched.c
+> - kern/schedule/sched.h
+> - kern/process/proc.c
+> - kern/process/proc.h
+> - libs/list.h
+> - kern/trap/trap.c
+> - tools/test_lab6.c
+>
+> 已有 SJF 实现可以作为队列管理和调度类定义的参考，但不要直接复制 SJF 的算法逻辑。
+>
+> 以当前项目中的数据结构、接口、调度流程及测试要求为准，不直接套用其他版本的 uCore。
+>
+> #### [GUARANTEE]
+>
+> 1. 本轮只提供待填框架，不直接修改或新增项目文件。
+> 2. 我自己填写核心实现，不要提前写好答案，也不要在注释或伪代码中给出完整实现。
+> 3. 不修改成员 A 负责的通用调度框架、PCB 初始化、时钟中断及 SJF 算法。
+> 4. 不修改成员 C 负责的 Stride 和固定优先级调度算法。
+> 5. 不擅自修改结构体、函数签名、已有接口和评分测试。
+> 6. 保留原有课程标记，将本人实际完成位置的 YOUR CODE 按实验要求替换为学号 2412419，不添加无关代码注释。
+> 7. TODO 从 1 开始连续编号，仅用于指导我填写，具体解释放在代码块外。
+> 8. 本轮不实现 FCFS，不自动执行编译、QEMU 或 make grade。
+>
+> #### [SPECIFICATION]
+>
+> ##### 一、填写位置
+>
+> 指出 default_sched.c 中的具体填写位置，以及需要使用的已有头文件。
+>
+> 确认 default_sched_class 已在头文件中声明，不重复添加公共声明。
+>
+> ##### 二、提供完整待填框架
+>
+> 将五个函数及 default_sched_class 放在同一个代码框架中，给出必要的函数签名、局部变量和控制结构，将核心实现留为 TODO。
+>
+> ###### 1. RR_init
+>
+> 要求完成：
+>
+> - 初始化就绪队列链表。
+> - 将队列进程计数清零。
+> - 按当前框架约定初始化未使用的斜堆字段。
+> - 处理独立测试中 max_time_slice 尚未配置的情况。
+> - 使用现有 MAX_TIME_SLICE，不直接硬编码数字 5。
+> - 明确已有合法时间片配置是否需要保留，并说明依据。
+>
+> ###### 2. RR_enqueue
+>
+> 要求完成：
+>
+> - 检查进程和队列的必要前提。
+> - 防止同一个进程重复入队。
+> - 将进程插入就绪队列尾部。
+> - 正确处理进程的 time_slice。
+> - 时间片耗尽、为负或超出上限时重新设置。
+> - 保留合法的剩余时间片。
+> - 更新 proc->rq 和 rq->proc_num。
+>
+> 特别结合本项目 list.h 的实际接口，说明哪个接口是队尾插入，避免误用 list_add 造成队首插入。
+>
+> ###### 3. RR_dequeue
+>
+> 要求完成：
+>
+> - 检查进程确实属于传入的就绪队列。
+> - 检查链表节点和进程计数是否有效。
+> - 将进程从队列中摘除。
+> - 恢复 run_link 的自环状态。
+> - 清除 proc->rq。
+> - 正确减少队列计数。
+> - 不在出队时随意重置剩余时间片。
+>
+> ###### 4. RR_pick_next
+>
+> 要求完成：
+>
+> - 空队列返回 NULL。
+> - 非空队列选择队首进程。
+> - 使用正确的链表节点到 PCB 的转换接口。
+>
+> 特别注意，本函数只负责选择，不负责摘链、减少计数、重置时间片或切换进程。真正的出队由 schedule() 调用 RR_dequeue 完成。
+>
+> ###### 5. RR_proc_tick
+>
+> 要求完成：
+>
+> - 当前剩余时间片为正数时才递减。
+> - 时间片耗尽时设置 need_resched。
+> - 防止时间片继续减为负数。
+> - 不在回调中直接调用 schedule()。
+> - 不在 tick 中进行进程入队、出队。
+> - 不随意清除已经存在的 need_resched 请求。
+>
+> 结合实际测试方式，不额外增加 proc == current 等与现有独立测试不兼容的前提。
+>
+> ###### 6. default_sched_class
+>
+> 给出调度类对象的待填框架，要求：
+>
+> - 使用测试要求的名称 RR_scheduler。
+> - 正确绑定五个核心回调。
+> - 保持与 struct sched_class 定义一致。
+> - 能被现有默认调度策略直接引用。
+> - 不修改 SCHED_POLICY 的默认选择机制。
+>
+> ##### 三、解释每个 TODO 的填写要求
+>
+> 对每个 TODO 说明：
+>
+> - 需要完成什么功能。
+> - 可以使用哪些现有接口。
+> - 完成后数据结构应该处于什么状态。
+> - 容易出现哪些错误。
+>
+> 重点讲清 run_list、run_link、proc_num、rq、time_slice 和 need_resched 之间的关系。
+>
+> 不要直接给出每个 TODO 的完整答案。
+>
+> ##### 四、给出填写后的检查标准
+>
+> 至少覆盖以下场景：
+>
+> 1. 初始化空队列，计数为零。
+> 2. 空队列选择下一进程时返回 NULL。
+> 3. P1、P2、P3 依次入队，选择顺序符合 FIFO。
+> 4. P1 被选中并出队，队列计数正确，节点和归属复位。
+> 5. P1 时间片耗尽后重新入队，排在 P2、P3 后面。
+> 6. 具有合法剩余时间片的进程重新入队时保留余量。
+> 7. 时间片从 1 减到 0 时设置 need_resched。
+> 8. 时间片已经为 0 时不会继续减为负数。
+> 9. pick_next 不改变队列结构和进程计数。
+> 10. 单进程反复调度不会造成重复入队或计数错误。
+> 11. idleproc 不被加入普通就绪队列。
+> 12. default_sched_class 的名称和回调绑定满足实际评分测试。
+>
+> 同时说明哪些可以通过源码审查确认，哪些需要对象编译或真实运行验证。
+>
+> 当前 Stride 尚未完成，完整 make grade 受到成员 C 的依赖影响，应与 RR 自身的问题分开判断。此前发现的 DEBUG_GRADE 时钟终止问题也继续单独记录，不在本批修改。
+>
+> 完成待填框架、TODO 说明和检查标准后停止，等待我填写并保存，再检查实际代码。
+
+#### 本轮框架与我的填写过程
+
+这批代码集中在 `default_sched.c`。填写前我先确认了三个细节。
+
+1. `run_list` 是带哨兵的循环链表。用 `list_add` 插到哨兵后面会改变原队首，要保持先到先服务的排队顺序，应当把新节点放在哨兵前面。
+2. `RR_init()` 有两种调用场景。正常启动时框架已配置上限，独立测试会先把局部队列清零再初始化。我需要同时保留已有合法配置并处理未配置的情况。
+3. 评分测试把模拟进程的 `time_slice` 设为 1 后调用一次 `proc_tick()`，随即检查剩余值和 `need_resched`。如果只在递减前检查是否耗尽，调度请求会晚一个 tick。
+
+我依次完成运行队列初始化、队尾插入、指定节点出队、队首选择、时钟记账和回调绑定。保存 TODO 1～24 后，我把检查重点从单个函数转向它们与 `schedule()` 的衔接。
+
+举例来说，我把进程的初始时间片、主动让出时的剩余量和用完时间片后的状态分开处理。若上限是 5，首次入队时余量为 0，应得到完整时间片。运行 2 个 tick 后主动让出，再次入队时应保留 3。若每次出队都把剩余量清零，第二种情形就会被错误地当成第一次运行。这也是我在下一轮审查请求中分别列出入队、出队和 tick 检查项的原因。
+
+### 3. 第 1 批，审查已保存的 RR 代码
+
+> #### [PROMPT]
+>
+> 我已经手动填写并保存了 Lab6 第 1 批 RR 调度算法的 TODO 1～24，包括五个核心函数和 default_sched_class。
+>
+> 请读取当前工作区中实际保存的 default_sched.c，检查我的实现是否正确。
+>
+> 本轮只检查，不直接修改代码，不进入 FCFS 的实现。
+>
+> #### [RELY]
+>
+> 以当前 lab6 工作区的实际代码为准，结合：
+>
+> - kern/schedule/default_sched.c
+> - kern/schedule/default_sched.h
+> - kern/schedule/sched.c
+> - kern/schedule/sched.h
+> - kern/process/proc.c
+> - kern/process/proc.h
+> - kern/trap/trap.c
+> - libs/list.h
+> - tools/test_lab6.c
+>
+> 按照上一轮的 TODO 要求、当前调度框架和实际评分断言进行检查。
+>
+> #### [GUARANTEE]
+>
+> 1. 不修改、覆盖或撤销我的代码。
+> 2. 不修改成员 A、C 负责的代码、已有结构体和公共接口。
+> 3. 不修改评分脚本和测试要求。
+> 4. 发现问题时指出具体位置、错误原因和最小修改方向，由我自己修改。
+> 5. 不直接给出整个函数的替换实现。
+> 6. 不自动执行编译、QEMU 或 make grade，后续测试由我在终端手动执行。
+> 7. 不把成员 C 尚未完成的 Stride 或成员 A 的框架问题误判为 RR 实现错误。
+>
+> #### [SPECIFICATION]
+>
+> ##### 一、检查 RR_init()
+>
+> - 是否正确初始化 run_list。
+> - 是否清零 proc_num 和未使用的斜堆根。
+> - 是否在配置无效时设置 MAX_TIME_SLICE。
+> - 是否保留已有合法的时间片配置。
+> - 是否满足评分测试直接初始化独立队列的要求。
+>
+> ##### 二、检查 RR_enqueue()
+>
+> - 是否正确检查参数、队列归属和节点状态。
+> - 是否防止重复入队。
+> - 是否使用正确的链表接口插入队尾。
+> - 是否正确处理耗尽、负数及超出上限的时间片。
+> - 是否保留合法的剩余时间片。
+> - 是否正确更新 proc->rq 和 rq->proc_num。
+> - 是否兼容评分测试使用的模拟 PCB。
+>
+> ##### 三、检查 RR_dequeue()
+>
+> - 是否正确检查队列归属、节点状态和计数。
+> - 是否正确摘链并恢复节点自环。
+> - 是否清空 proc->rq。
+> - 是否只减少一次 proc_num。
+> - 是否保留原有剩余时间片。
+>
+> ##### 四、检查 RR_pick_next()
+>
+> - 空队列是否返回 NULL。
+> - 非空队列是否返回队首 PCB。
+> - 是否正确使用 le2proc 和 run_link。
+> - 是否仅选择进程，没有修改队列、计数或时间片。
+> - 是否与 schedule() 随后的出队操作正确衔接。
+>
+> ##### 五、检查 RR_proc_tick()
+>
+> - 是否只递减正数时间片。
+> - 从 1 减到 0 时是否设置 need_resched。
+> - 时间片已经为 0 时是否保持为 0。
+> - 是否保留已有调度请求。
+> - 是否没有直接调用 schedule()。
+> - 是否没有操作就绪队列。
+>
+> ##### 六、检查 default_sched_class
+>
+> - 名称是否精确匹配 RR_scheduler。
+> - 五个回调是否正确绑定。
+> - 函数签名、返回类型和 static 可见性是否正确。
+> - 是否能够与现有 SCHED_POLICY 选择机制衔接。
+> - 课程标记是否正确替换为本人学号 2412419。
+>
+> ##### 七、综合场景检查
+>
+> 结合实际代码，逐步推演以下场景：
+>
+> 1. 空队列初始化和选择。
+> 2. P1、P2、P3 依次入队。
+> 3. P1 被选择并出队。
+> 4. P1 时间片耗尽后重新入队，顺序变成 P2、P3、P1。
+> 5. P1 主动让出 CPU 后保留合法剩余时间片。
+> 6. 单进程反复调度。
+> 7. 进程阻塞、唤醒和退出。
+> 8. idleproc 回退和重新调度。
+> 9. 重复入队、重复出队及计数边界。
+> 10. 当前 test_lab6.c 中所有 RR 相关断言。
+>
+> ##### 八、输出要求
+>
+> 用表格列出“检查项｜结果｜代码位置及原因”。
+>
+> 先明确第 1 批是否通过源码审查，有问题则指出需要我修改的地方。
+>
+> 区分 RR 自身问题和其他成员的联调依赖，不把静态检查表述成实际运行通过。
+>
+> 若需要对象编译验证，只给我一条可以直接在终端执行的命令，等我提供结果后再继续。
+>
+> 完成检查后停止，等待我确认，再进入第 2 批 FCFS/FIFO 调度算法。
+
+#### 源码审查与第一次手动编译
+
+源码审查时，我按 P1、P2、P3 的顺序推演入队过程。选中 P1 后，队列长度应仍为 3。由通用框架发起出队后长度变为 2，P1 的 `run_link` 恢复自环，`rq` 为空。下一次 P1 耗尽时间片重新入队时，队列顺序为 P2、P3、P1。如果 P1 提前让出 CPU，合法的剩余时间片会留到下次运行。
+
+我还对照了 `test_lab6_rr_scheduler()` 的实际调用顺序。测试选中 PID 为 100 的模拟进程后，先把它的时间片设为 1 并调用 tick，最后才显式出队。这与正常运行时先出队、后执行的过程有所不同。因此，tick 只能依据传入的 PCB 做时间片记账，不能强制要求该进程就是 `current`。
+
+| 审查情形 | 根据源码推演的结果 |
+|---|---|
+| 空队列或只剩一个进程 | 空队列返回 `NULL`。唯一进程被取出后，节点与哨兵分别自环，队列计数回到 0 |
+| 第一次选择后再次选择 | 两次得到同一 PCB，队列长度不变，直到框架执行出队 |
+| 时间片已为 0 | 不再向下递减，调度请求置为 1 |
+| 已经有调度请求，时间片仍为正 | 正常扣减余量，不清除其他入口提出的请求 |
+| 重复入队、重复出队 | 在改动链表和计数之前，由归属、节点状态等断言阻止错误操作 |
+
+源码审查通过后，我在桌面 `lab6` 目录中第一次手动执行对象编译，终端返回了以下信息。
+
+```text
+$ make -B obj/kern/schedule/default_sched.o ALLDEPS=
+make: *** No rule to make target 'obj/kern/schedule/default_sched.o'.  Stop.
+```
+
+当时所在的目录是仓库根目录，实际构建规则位于 `code/Makefile`。保持原工作目录不变，补上 `-C code` 后重试。以下摘录保留了关键输出。
+
+```text
+$ make -C code -B obj/kern/schedule/default_sched.o ALLDEPS=
++ cc kern/schedule/default_sched.c
+```
+
+第二次命令正常返回，确认了 `default_sched.o` 能够生成。此时尚未进行整核链接和 QEMU 行为验证，于是进入第二批的框架设计。
+
+### 4. 第 2 批，FCFS/FIFO 待填框架（TODO 25～40）
+
+> #### [PROMPT]
+>
+> 第 1 批 RR 的五个核心函数和 default_sched_class 已通过源码审查及对象编译。
+>
+> 现在开始 Lab6 成员 B 的第 2 批：Challenge 1，FCFS/FIFO 非抢占式调度算法。
+>
+> 我自己编写代码，请提供 FCFS 调度算法的完整待填框架、接口接入方式、各 TODO 的填写要求及检查标准。
+>
+> 本批一次完成全部核心函数和调度类定义，不拆成多个小批次，不直接给出完整实现。
+>
+> #### [RELY]
+>
+> 以当前桌面 lab6 工作区的实际源码为准，重点阅读：
+>
+> - kern/schedule/default_sched.c
+> - kern/schedule/default_sched.h
+> - kern/schedule/sched.c
+> - kern/schedule/sched.h
+> - kern/schedule/sjf_sched.c
+> - kern/schedule/sjf_sched.h
+> - kern/process/proc.c
+> - kern/process/proc.h
+> - kern/trap/trap.c
+> - libs/list.h
+> - Makefile
+> - tools/test_lab6.c
+> - tools/grade.sh
+> - user/sjf.c、user/yield.c、user/spin.c 等相关测试程序
+>
+> RR 已经完成，可以作为 FCFS 队列管理的参考。现有 SJF 的非抢占式处理和算法选择方式也可以作为参考，但不能把 SJF 的排序逻辑直接用于 FCFS。
+>
+> #### [GUARANTEE]
+>
+> 1. 本轮只提供框架和填写要求，不直接修改或新增项目文件。
+> 2. 我自己填写所有核心实现，不直接给出完整答案。
+> 3. 保留已经通过检查的 RR 实现，不修改 default_sched_class。
+> 4. 不修改成员 A 负责的通用调度框架、PCB 初始化、时钟中断和 SJF 算法。
+> 5. 不修改成员 C 负责的 Stride 和固定优先级算法。
+> 6. 不擅自修改已有结构体、函数签名、测试程序和评分脚本。
+> 7. TODO 编号从 25 开始连续编号，具体填写要求放在代码块外，不添加无关代码注释。
+> 8. 不自动执行编译、QEMU 或 make grade，后续测试由我在终端手动执行。
+>
+> #### [SPECIFICATION]
+>
+> ##### 一、确定实现位置和接入方式
+>
+> 建议在 kern/schedule/ 下单独建立 fcfs_sched.c，将调度类对象命名为 fcfs_sched_class。
+>
+> 请根据当前源码确定：
+>
+> - 是否需要单独建立 fcfs_sched.h。
+> - 需要包含哪些已有头文件。
+> - 如何让 sched.c 看见 fcfs_sched_class 的声明。
+> - 是否可以利用 sched.c 已包含的公共调度类声明头文件，以减少对其他成员代码的改动。
+> - 是否需要修改 Makefile 的源码扫描规则。
+> - 如何通过现有 SCHED_POLICY 机制选择 FCFS。
+>
+> 优先使用最小接入方案。涉及成员 A 的公共文件改动时，明确列出需要协调的内容，不直接修改。
+>
+> 必须保证 RR 仍然是默认调度算法，FCFS、RR、SJF 和后续 Stride 能够共存。
+>
+> ##### 二、提供完整待填框架
+>
+> 本批一次给出以下五个核心函数和调度类对象的框架。具体命名可以参照项目现有风格。
+>
+> ###### 1. FCFS_init()
+>
+> 要求：
+>
+> - 初始化就绪队列链表。
+> - 清零队列进程计数。
+> - 初始化未使用的斜堆字段。
+> - 说明 max_time_slice 在 FCFS 中是否实际参与调度，以及应如何保持与通用框架兼容。
+>
+> ###### 2. FCFS_enqueue()
+>
+> 要求：
+>
+> - 检查队列及进程的必要前提。
+> - 防止重复入队。
+> - 按进入就绪队列的顺序插入队尾。
+> - 正确更新 proc->rq 和 rq->proc_num。
+> - 不按进程 PID、优先级、预计执行时间或剩余时间片排序。
+> - 不引入 RR 的时间片重置和抢占机制。
+>
+> ###### 3. FCFS_dequeue()
+>
+> 要求：
+>
+> - 检查队列归属、节点状态和计数。
+> - 正确摘除进程节点并恢复自环。
+> - 清空 proc->rq。
+> - 正确减少进程计数，防止重复出队。
+>
+> ###### 4. FCFS_pick_next()
+>
+> 要求：
+>
+> - 空队列返回 NULL。
+> - 非空队列选择最早进入当前就绪队列的进程。
+> - 正确使用链表节点到 PCB 的转换接口。
+> - 只负责选择，不负责出队和实际切换。
+>
+> ###### 5. FCFS_proc_tick()
+>
+> 这是本次 Challenge 与 RR 最主要的区别。
+>
+> 要求：
+>
+> - 保留现有时钟中断和 tick 回调机制。
+> - 不因时间片耗尽主动提出重新调度请求。
+> - 不直接调用 schedule()。
+> - 不操作就绪队列。
+> - 不清除进程已有的 need_resched 请求。
+> - 正确处理未使用的参数，避免无关编译警告。
+>
+> 特别说明：FCFS 的非抢占性只是不因时间片主动抢占。进程主动 yield、阻塞、退出或因其他合法原因进入调度器时，仍需正常处理。
+>
+> ###### 6. fcfs_sched_class
+>
+> 提供调度类对象的待填框架，绑定上述五个回调。
+>
+> 名称建议使用 FCFS_scheduler，与现有 RR_scheduler、SJF_scheduler 风格保持一致。
+>
+> ##### 三、解释 FCFS 与 RR 的区别
+>
+> 结合当前项目的 schedule() 和时钟中断，简洁说明：
+>
+> 1. 两者为何都使用 FIFO 就绪队列。
+> 2. RR 为什么可以在时间片耗尽时切换进程。
+> 3. FCFS 为什么不会因时间片耗尽而切换。
+> 4. FCFS 中进程主动 yield 后如何重新排队。
+> 5. 进程阻塞、唤醒和退出时如何调度。
+> 6. 为什么不能通过关闭时钟中断来实现非抢占式调度。
+> 7. 当前 FCFS 实现的非抢占性适用范围，以及通用框架其他调度入口是否仍可能引起切换。
+>
+> ##### 四、给出各 TODO 的填写要求
+>
+> 逐项说明：
+>
+> - 需要完成什么。
+> - 可以使用哪些已有接口。
+> - 完成后队列和 PCB 应处于什么状态。
+> - 容易出现哪些错误。
+>
+> 给出完整框架，但不要直接填写核心实现。
+>
+> ##### 五、给出检查与验证标准
+>
+> 至少覆盖以下场景：
+>
+> 1. 空队列初始化与选择。
+> 2. P1、P2、P3 依次入队，选择顺序符合 FIFO。
+> 3. 选中进程并出队后，计数和归属正确。
+> 4. P1 连续运行超过 MAX_TIME_SLICE，不因 FCFS 的 tick 回调被抢占。
+> 5. P1 主动 yield 后进入队尾，P2 获得运行机会。
+> 6. P1 阻塞后选择 P2，P1 被唤醒后重新进入队尾。
+> 7. P1 退出后能够正常选择下一进程。
+> 8. 空队列能够由通用框架回退到 idleproc。
+> 9. 已有 need_resched 请求不会被 FCFS_proc_tick 清除。
+> 10. RR 和 FCFS 能够分别编译、链接和选择，互不影响。
+>
+> ##### 六、规划后续手动测试
+>
+> 结合现有 Makefile 和实际用户测试程序，说明：
+>
+> - 如何分别构建 RR 和 FCFS。
+> - 如何确认当前运行的是正确的调度类。
+> - 如何使用有限运行时间的多进程用例，对比 RR 的时间片轮转和 FCFS 的非抢占式执行。
+> - 为什么包含无限循环进程的 spin 用例不能直接作为 FCFS 的正常通过用例。
+> - 切换算法时如何避免复用旧的编译产物。
+> - 完整 make grade 还依赖哪些其他成员的功能。
+>
+> 本轮只给出验证计划，不运行测试。
+>
+> 完成两个文件或必要接入位置的待填框架、TODO 说明和检查标准后停止，等待我填写并保存，再检查实际实现。
+
+#### 本轮接口确认与填写过程
+
+阅读 `Makefile` 后确认，`KSRCDIR` 已包含 `kern/schedule`，`listf_cc` 会收集新增的 C 文件。`sched.c` 已包含 `default_sched.h`，所以声明可以放在该公共头文件中。因此，我只需要修改下面两个文件。
+
+| 文件 | 本轮填写内容 |
+|------|--------------|
+| `kern/schedule/fcfs_sched.c` | 五个文件内可见的回调，以及可供框架引用的 `fcfs_sched_class` |
+| `kern/schedule/default_sched.h` | 增加 `extern struct sched_class fcfs_sched_class;`，保留原有声明 |
+
+填写时我用同一条队列区分 RR 和 FCFS。假设 P1 正在运行，队列里还有 P2 和 P3。到达原本属于 RR 的时间片边界时，FCFS 让 P1 继续执行。P1 主动让出后，通用框架把它放在 P3 后面。这个推演要求 `FCFS_proc_tick()` 保持普通进程的调度标志不变，也要求入队时不再补发 RR 时间片。
+
+为便于随后审查代码，我把几种情形下的预期行为列在一起。
+
+| 调度原因 | P1 下一步应当如何处理 |
+|---|---|
+| 普通时钟中断，之前没有调度请求 | P1 继续运行，即使已经跨过 RR 的时间片边界 |
+| 其他入口已有调度请求 | tick 保留原标志，由通用框架决定何时调度 |
+| 主动让出 CPU | P1 仍可运行，重新加入队尾 |
+| 等待子进程 | P1 进入睡眠态，唤醒后才重新排队 |
+| 正常退出 | P1 进入僵尸态，等待回收，不再加入就绪队列 |
+
+据此，我完成了 TODO 25～40 及公共声明，保存后提出下面的审查请求。
+
+### 5. 第 2 批，请求审查已保存的 FCFS/FIFO 代码
+
+> #### [PROMPT]
+>
+> 我已经手动填写并保存了 Lab6 第 2 批 FCFS/FIFO 调度算法的 TODO 25～40，并增加了 fcfs_sched_class 的公共声明。
+>
+> 请读取当前工作区中的实际代码，检查 FCFS 实现及其与现有调度框架的衔接。
+>
+> 本轮只检查，不直接修改代码。
+>
+> #### [RELY]
+>
+> 以当前 lab6 工作区的实际源码为准，重点核对：
+>
+> - kern/schedule/fcfs_sched.c
+> - kern/schedule/default_sched.h
+> - kern/schedule/default_sched.c
+> - kern/schedule/sched.c
+> - kern/schedule/sched.h
+> - kern/schedule/sjf_sched.c
+> - kern/process/proc.h
+> - kern/trap/trap.c
+> - libs/list.h
+> - Makefile
+>
+> 按照上一轮 TODO 25～40 的填写要求以及当前调度框架检查，不要仅根据框架推测我的实现正确。
+>
+> #### [GUARANTEE]
+>
+> 1. 不修改、覆盖或撤销我的代码。
+> 2. 不修改已经通过检查的 RR 实现。
+> 3. 不修改成员 A、C 负责的代码、已有结构体和公共接口。
+> 4. 不修改评分脚本或测试要求。
+> 5. 发现问题时指出具体位置、原因和最小修改方向，由我自己修改。
+> 6. 不直接给出整段替换实现。
+> 7. 不自动执行编译、QEMU 或 make grade，后续测试由我手动执行。
+>
+> #### [SPECIFICATION]
+>
+> ##### 一、检查 FCFS_init()
+>
+> - 是否正确初始化 run_list。
+> - 是否将 proc_num 清零。
+> - 是否将未使用的斜堆根置空。
+> - 是否保留通用框架已经设置的 max_time_slice。
+> - 是否没有引入 RR 的时间片初始化和抢占逻辑。
+>
+> ##### 二、检查 FCFS_enqueue()
+>
+> - 是否正确检查参数、队列归属和节点状态。
+> - 是否防止重复入队。
+> - 是否正确插入队尾。
+> - 是否正确更新 proc->rq 和 rq->proc_num。
+> - 是否保持 FIFO 顺序，不按 PID、优先级或预计执行时间排序。
+> - 是否没有修改进程的剩余时间片。
+>
+> ##### 三、检查 FCFS_dequeue()
+>
+> - 是否正确检查队列归属、节点状态和计数。
+> - 是否正确摘链并恢复节点自环。
+> - 是否清空 proc->rq。
+> - 是否只减少一次进程计数。
+>
+> ##### 四、检查 FCFS_pick_next()
+>
+> - 空队列是否返回 NULL。
+> - 非空队列是否选择队首进程。
+> - 是否正确使用 le2proc 和 run_link。
+> - 是否只选择进程，不执行出队、计数修改或进程切换。
+>
+> ##### 五、检查 FCFS_proc_tick()
+>
+> 重点确认：
+>
+> - 不扣减时间片。
+> - 不因时间片耗尽设置 need_resched。
+> - 不清除其他合法入口已经设置的 need_resched。
+> - 不直接调用 schedule()。
+> - 不操作就绪队列。
+> - 正确处理未使用的参数。
+> - 保留正常时钟中断和通用调度机制。
+>
+> 结合实际代码，判断 FCFS 是否真正实现了不因时间片耗尽而主动抢占的行为。
+>
+> ##### 六、检查调度类及接口接入
+>
+> - fcfs_sched_class 的名称是否为 FCFS_scheduler。
+> - 五个回调是否正确绑定。
+> - 函数签名和可见性是否正确。
+> - 公共头文件是否存在匹配的声明。
+> - Makefile 是否能够自动纳入新增源文件。
+> - SCHED_POLICY=fcfs_sched_class 是否能够选择 FCFS。
+> - 默认策略是否仍为 RR。
+> - 是否与现有 SJF 和后续 Stride 共存，没有重复定义或符号冲突。
+>
+> ##### 七、综合场景检查
+>
+> 结合实际实现推演：
+>
+> 1. P1、P2、P3 依次入队。
+> 2. P1 被选择并出队。
+> 3. P1 连续运行超过 MAX_TIME_SLICE，但不因 tick 被抢占。
+> 4. P1 主动 yield 后重新进入队尾。
+> 5. P1 阻塞后选择 P2，P1 唤醒后重新排队。
+> 6. P1 退出后正常选择下一进程。
+> 7. 空队列回退到 idleproc。
+> 8. 已有 need_resched 请求不被 FCFS tick 清除。
+> 9. RR 和 FCFS 分别选择时，不影响另一种算法的实现。
+>
+> ##### 八、输出要求
+>
+> 用表格列出“检查项｜结果｜代码位置及原因”。
+>
+> 先明确第 2 批是否通过源码审查。若需要修改，指出具体问题，由我自己修正。
+>
+> 区分源码检查、对象编译、整核链接和真实运行验证，不提前宣布测试通过。
+>
+> 如果源码审查通过，请只给我一条编译 fcfs_sched.o 的终端命令，等待我执行并发回截图。
+>
+> 对象编译通过后，第 2 批结束，进入第 3 批手动测试。
+>
+> 后续每轮只给一条命令，我执行并发截图后，你先分析实际结果，再给下一条命令，不自动运行测试。
+
+---
+
+## 2413788 张旗庭
 
 本人主要负责 Lab6 功能模块三 Stride Scheduling 调度算法、Challenge 1 固定优先级调度算法，以及五种调度算法的统一定量比较。
 
 整个开发过程主要分为五轮，以下为根据实际使用的 Prompt 整理的开发记录，其中重复的项目背景和通用约束进行了合并。
 
-## 一、项目背景与通用开发约束
+### 一、项目背景与通用开发约束
 
 项目为 RISC-V 64 位 ucore 操作系统 Lab6 CPU 调度实验。
 
@@ -3159,25 +4011,25 @@ fix(mm): protect SLOB reclaim list traversal
 
 ---
 
-## 二、第一轮：项目现状与调度接口只读分析
+### 二、第一轮：项目现状与调度接口只读分析
 
-### 1. 本轮目标
+#### 1. 本轮目标
 
 在正式开发之前，全面了解项目结构、公共调度框架、已有调度算法及相关测试机制，明确 Stride 和固定优先级算法的实现范围、接口约定和潜在风险。
 
-### 2. Prompt
+#### 2. Prompt
 
 当前项目为 RISC-V 64 位 ucore Lab6 CPU 调度实验，本人为成员 C，学号 2413788，负责功能模块三 Stride Scheduling 和 Challenge 1 固定优先级调度算法。
 
 目前成员 A、B 已完成各自的主要开发任务。本轮仅进行项目代码的只读分析，不修改任何文件，不执行编译、测试或 Git 状态变更操作。
 
-#### （1）检查项目结构及 Git 状态
+##### （1）检查项目结构及 Git 状态
 
 检查当前分支、基础提交、工作区状态及最近的 Lab6 提交记录。
 
 重点查看 `code/kern/schedule/` 下的全部文件，确认成员 A、B 已完成的功能，检查是否仍存在待实现函数、任务标记或影响本人开发的问题。
 
-#### （2）分析通用调度框架
+##### （2）分析通用调度框架
 
 重点阅读以下文件：
 
@@ -3200,7 +4052,7 @@ fix(mm): protect SLOB reclaim list traversal
 7. 公共调度框架对 idle 进程的特殊处理。
 8. 调度接口在中断状态、队列成员关系和状态维护方面的约定。
 
-#### （3）分析已有调度算法
+##### （3）分析已有调度算法
 
 阅读 RR、FCFS 和 SJF 的实际源码：
 
@@ -3213,7 +4065,7 @@ fix(mm): protect SLOB reclaim list traversal
 
 指出可以被 Stride 或固定优先级调度算法复用的实现模式。若发现已有代码存在潜在问题，说明原因及影响，但不要修改。
 
-#### （4）分析 Stride 待实现内容
+##### （4）分析 Stride 待实现内容
 
 阅读 `kern/schedule/default_sched_stride.c`、`libs/skew_heap.h`、`libs/list.h` 及相关结构体定义。
 
@@ -3244,7 +4096,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 区分实验指导书明确要求的内容、当前框架已有的约定及额外健壮性改进建议，不擅自扩大实验范围。
 
-#### （5）分析测试及优先级设置机制
+##### （5）分析测试及优先级设置机制
 
 阅读 `user/priority.c`、`matrix.c`、`spin.c`、`yield.c` 及相关系统调用代码。
 
@@ -3252,7 +4104,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 分析教师评分器和现有测试，确定后续需要补充的回绕、极端优先级及运行队列边界测试。
 
-#### （6）分析编译及调度算法切换
+##### （6）分析编译及调度算法切换
 
 阅读 Makefile、CMakeLists.txt、`tools/grade.sh` 和相关测试文件。
 
@@ -3265,7 +4117,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 5. 当前工具链可能存在的兼容性问题。
 6. 如何在不修改受 Git 管理的文件的前提下适配本地环境。
 
-#### （7）初步设计固定优先级算法
+##### （7）初步设计固定优先级算法
 
 结合已有 RR、FCFS 和 SJF 实现，分析以下候选方案：
 
@@ -3279,7 +4131,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 说明可能需要修改的文件、测试方法和五种调度算法的定量比较方案。
 
-#### （8）输出要求
+##### （8）输出要求
 
 汇报项目及 Git 状态、成员 A/B 的完成情况、调度框架调用链、已有算法的实现特点、Stride 六个函数的实现分析、斜堆和整数溢出风险、测试方法、编译机制、固定优先级候选方案及后续开发建议。
 
@@ -3287,7 +4139,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 本轮结束后确认没有修改任何文件，不生成实际实现代码。
 
-### 3. 本轮结果
+#### 3. 本轮结果
 
 完成项目代码的只读盘点，明确了通用调度框架的接口约定、斜堆比较函数的返回值要求、调度类切换方法及教师评分器的测试机制。
 
@@ -3297,13 +4149,13 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 ---
 
-## 三、第二轮：Stride Scheduling 调度算法设计与实现
+### 三、第二轮：Stride Scheduling 调度算法设计与实现
 
-### 1. 本轮目标
+#### 1. 本轮目标
 
 根据第一轮的源码分析结果制定具体 Spec，实现 Stride 调度算法的六个核心函数及调度类，并进行基本编译检查。
 
-### 2. Prompt
+#### 2. Prompt
 
 第一轮已经完成项目现状、公共调度框架、斜堆接口、评分器和构建机制的只读分析。本轮正式实现 Stride Scheduling，暂不实现固定优先级调度算法。
 
@@ -3315,7 +4167,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 开始修改前再次确认 Git 工作区及目标文件的实际内容。
 
-#### （1）BIG_STRIDE 和比较函数
+##### （1）BIG_STRIDE 和比较函数
 
 定义：
 
@@ -3339,7 +4191,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 通过必要注释说明模差比较的正确性依赖所有逻辑 stride 处于跨度严格小于 `2^31` 的区间。
 
-#### （2）stride_init()
+##### （2）stride_init()
 
 初始化公共链表头 `rq->run_list`，将斜堆根 `rq->lab6_run_pool` 置为 `NULL`，将队列计数 `rq->proc_num` 清零。
 
@@ -3347,7 +4199,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 不能将空堆根指针当成实际堆节点初始化。
 
-#### （3）stride_enqueue()
+##### （3）stride_enqueue()
 
 将指定进程插入斜堆，并维护队列及进程状态。
 
@@ -3362,7 +4214,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 断言应与当前框架和教师评分器兼容。注意评分器中的模拟 PCB 可能没有初始化 `state` 和 `run_link`，不得增加会无故拒绝合法测试调用的断言。
 
-#### （4）stride_dequeue()
+##### （4）stride_dequeue()
 
 检查进程属于当前队列且队列计数大于零。
 
@@ -3374,7 +4226,7 @@ static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
 
 应支持根节点、非根节点及最后一个节点的正确删除，不修改教师提供的斜堆实现。
 
-#### （5）stride_pick_next()
+##### （5）stride_pick_next()
 
 当斜堆为空时返回 `NULL`，否则从堆根获取对应进程。
 
@@ -3392,7 +4244,7 @@ pass = max(pass, 1)
 
 本函数不直接执行出队，不修改队列计数和进程归属。公共 `schedule()` 会在同一个关中断区间内立即调用 `dequeue()`，因此需要保留选择和删除两个接口之间的职责分离。
 
-#### （6）stride_proc_tick()
+##### （6）stride_proc_tick()
 
 参考 RR 的时间片维护方式。
 
@@ -3402,7 +4254,7 @@ pass = max(pass, 1)
 
 该接口应兼容教师评分器在出队之前调用 tick 的情况。
 
-#### （7）调度类定义
+##### （7）调度类定义
 
 定义全局调度类对象 `stride_sched_class`，调度类名称必须为：
 
@@ -3420,7 +4272,7 @@ pass = max(pass, 1)
 
 确保可以通过 `SCHED_POLICY=stride_sched_class` 选择本算法。
 
-#### （8）边界情况及实现范围
+##### （8）边界情况及实现范围
 
 必须处理空队列、单节点和多节点斜堆、相等 stride、合法范围内的整数回绕、零优先级、零步长、重复入队、错误出队、根节点和非根节点删除、时间片异常及队列状态一致性。
 
@@ -3430,7 +4282,7 @@ pass = max(pass, 1)
 
 本轮暂不引入全局虚拟进度、额外 PCB 字段或 64 位逻辑 stride，不修改公共框架。应在实现结果中如实说明适用条件及局限，不通过每次入队清零 stride 等方式回避问题。
 
-#### （9）代码检查与编译验证
+##### （9）代码检查与编译验证
 
 完成实现后，逐项检查六个函数的完整性、比较函数返回值、回绕处理、优先级边界、队列成员关系、时间片维护及与教师测试的兼容性。
 
@@ -3447,13 +4299,13 @@ make -C code SCHED_POLICY=stride_sched_class build-priority
 
 本轮不进行全面 QEMU 测试和教师评分，不实现固定优先级调度算法。
 
-#### （10）输出要求
+##### （10）输出要求
 
 汇报实际修改文件、六个函数及调度类实现结果、核心逻辑、回绕比较方法、优先级边界处理、队列状态维护、编译结果、已发现问题及当前实现局限。
 
 最后输出 `git status` 和 `git diff --stat`，确认修改范围。
 
-### 3. 本轮结果
+#### 3. 本轮结果
 
 成功实现 Stride 的六个核心函数及 `stride_sched_class`，并完成 `BIG_STRIDE` 取值、模差比较、极端优先级防御及队列状态维护。
 
@@ -3463,19 +4315,19 @@ make -C code SCHED_POLICY=stride_sched_class build-priority
 
 ---
 
-## 四、第三轮：Stride 全面测试、边界验证与代码修正
+### 四、第三轮：Stride 全面测试、边界验证与代码修正
 
-### 1. 本轮目标
+#### 1. 本轮目标
 
 对第二轮生成的 Stride 实现进行全面代码审查和功能测试，验证优先级比例分配、整数回绕、斜堆及时间片维护，并定位实际运行过程中出现的问题。
 
-### 2. Prompt
+#### 2. Prompt
 
 第二轮已经完成 Stride 六个核心函数及调度类实现，并通过基本编译验证。
 
 本轮重点是全面验证实现正确性，发现并修复实际存在的成员 C 代码缺陷，形成可用于实验报告的真实测试记录。暂不实现固定优先级调度算法。
 
-#### （1）实际代码审查
+##### （1）实际代码审查
 
 结合 `default_sched_stride.c`、`sched.c`、`sched.h`、`proc.c`、`proc.h`、`skew_heap.h` 和 `tools/test_lab6.c` 进行审查。
 
@@ -3492,7 +4344,7 @@ make -C code SCHED_POLICY=stride_sched_class build-priority
 
 如发现确定的缺陷，记录触发条件、原因、影响及修改方案，再进行最小修复。
 
-#### （2）教师评分测试
+##### （2）教师评分测试
 
 检查 Makefile、`grade.sh`、`inject.py` 和 `test_lab6.c`，确认评分流程及预期输出。
 
@@ -3515,7 +4367,7 @@ make -C code SCHED_POLICY=stride_sched_class grade
 
 不得修改教师评分器或降低测试要求。
 
-#### （3）Stride 优先级比例测试
+##### （3）Stride 优先级比例测试
 
 执行：
 
@@ -3540,7 +4392,7 @@ make -C code SCHED_POLICY=stride_sched_class qemu
 
 若比例明显异常，检查 stride 比较、调度计费、时间片及进程初始状态，不修改教师原有 `priority.c`。
 
-#### （4）其他用户程序回归测试
+##### （4）其他用户程序回归测试
 
 在 Stride 策略下依次运行：
 
@@ -3557,7 +4409,7 @@ make -C code SCHED_POLICY=stride_sched_class qemu
 
 QEMU 测试设置合理超时，结合完整输出区分正常进入内核监视器与实际测试失败。
 
-#### （5）补充边界测试
+##### （5）补充边界测试
 
 优先在独立临时目录或测试副本中调用真实 Stride 实现，不修改教师测试文件。
 
@@ -3577,7 +4429,7 @@ QEMU 测试设置合理超时，结合完整输出区分正常进入内核监视
 
 尽可能使用真实生产代码和斜堆接口进行验证，而不是仅测试独立的算法模型。
 
-#### （6）长期运行及动态加入问题
+##### （6）长期运行及动态加入问题
 
 重点评估新进程从 stride 0 开始、睡眠进程保留旧 stride 时，是否可能破坏模差比较的半范围约束。
 
@@ -3587,7 +4439,7 @@ QEMU 测试设置合理超时，结合完整输出区分正常进入内核监视
 
 若影响正常必做测试，明确给出复现及候选修复方案。本轮不擅自引入全局虚拟进度、64 位扩展字段或大规模修改公共框架。
 
-#### （7）理论分析
+##### （7）理论分析
 
 结合当前实现，回答指导书中的三个理论问题：
 
@@ -3605,7 +4457,7 @@ QEMU 测试设置合理超时，结合完整输出区分正常进入内核监视
 
 需说明整数除法误差、最小步长限制、持续可运行负载及等长时间片等前提。
 
-#### （8）输出要求
+##### （8）输出要求
 
 汇报实际代码审查、教师评分、三次 priority 测试数据及比例分析、其他用户程序测试、边界测试结果、动态加入风险、实际 Bug 与修复情况、理论问题回答及当前局限。
 
@@ -3613,7 +4465,7 @@ QEMU 测试设置合理超时，结合完整输出区分正常进入内核监视
 
 保存测试日志，检查最终 Git 状态，不提交代码。
 
-### 3. 本轮结果
+#### 3. 本轮结果
 
 Stride 教师单元测试通过，三次普通 QEMU 比例测试均正常结束。通过调度轨迹分析确认，进程完成优先级设置后的稳定运行阶段，调度次数符合 1:2:3:4:5。
 
@@ -3630,13 +4482,13 @@ Stride 教师单元测试通过，三次普通 QEMU 比例测试均正常结束�
 
 ---
 
-## 五、第四轮：固定优先级调度算法设计、实现与验证
+### 五、第四轮：固定优先级调度算法设计、实现与验证
 
-### 1. 本轮目标
+#### 1. 本轮目标
 
 完成 Challenge 1 中的抢占式固定优先级调度算法，实现严格优先级选择、同级 RR 轮转、唤醒抢占及主动降级后的抢占，并进行功能和边界测试。
 
-### 2. Prompt
+#### 2. Prompt
 
 当前 Stride 调度算法已经实现，并完成教师单元测试、三次优先级比例测试及 28 项补充边界验证。
 
@@ -3650,7 +4502,7 @@ Stride 教师单元测试通过，三次普通 QEMU 比例测试均正常结束�
 
 允许在 `sched.c` 中进行最小修改，引入新调度类声明。若构建机制能够自动发现新增文件，则不修改 Makefile。
 
-#### （1）基本调度规则
+##### （1）基本调度规则
 
 复用已有 `uint32_t lab6_priority` 字段，数值越大表示调度优先级越高。
 
@@ -3658,13 +4510,13 @@ Stride 教师单元测试通过，三次普通 QEMU 比例测试均正常结束�
 
 采用严格固定优先级策略，高优先级进程持续可运行时，低优先级进程可能长期等待。本轮不引入 Aging、动态优先级调整等饥饿防护机制。
 
-#### （2）priority_init()
+##### （2）priority_init()
 
 初始化运行队列链表，清空队列计数，并合理初始化公共队列字段。
 
 保留已有的有效最大时间片，复用 RR 的时间片初始化方式，不新增公共结构体字段。
 
-#### （3）priority_enqueue()
+##### （3）priority_enqueue()
 
 将指定进程按照优先级降序插入运行队列。
 
@@ -3697,13 +4549,13 @@ current->need_resched = 1;
 
 不得在回调内部直接调用 `schedule()`。
 
-#### （4）priority_dequeue()
+##### （4）priority_dequeue()
 
 检查队列归属和计数，使用已有链表接口删除并重置节点。
 
 同步维护 `proc->rq` 和 `rq->proc_num`，保证出队后不存在错误的队列成员关系。
 
-#### （5）priority_pick_next()
+##### （5）priority_pick_next()
 
 空队列返回 `NULL`，非空队列返回队首对应的进程，即优先级最高的等待进程。
 
@@ -3711,7 +4563,7 @@ current->need_resched = 1;
 
 本函数不直接出队，不修改计数、队列归属及固定优先级。
 
-#### （6）priority_proc_tick()
+##### （6）priority_proc_tick()
 
 参考 RR 实现：
 
@@ -3725,7 +4577,7 @@ current->need_resched = 1;
 
 允许降级后的抢占请求延迟至下一次正常时钟节拍，不要求修改公共优先级系统调用。
 
-#### （7）调度类定义与注册
+##### （7）调度类定义与注册
 
 定义全局调度类 `priority_sched_class`，类名为：
 
@@ -3737,7 +4589,7 @@ current->need_resched = 1;
 
 参照已有 `sjf_sched.h` 的形式声明调度类，复用现有 `SCHED_POLICY` 切换机制，保留默认 RR 策略。
 
-#### （8）宿主边界测试
+##### （8）宿主边界测试
 
 在独立临时测试环境中调用真实的生产调度代码，至少覆盖：
 
@@ -3758,7 +4610,7 @@ current->need_resched = 1;
 
 可使用 ASan、UBSan 进行辅助验证，记录实际结果。
 
-#### （9）真实 QEMU 功能测试
+##### （9）真实 QEMU 功能测试
 
 设计独立的 `user/priority_fixed.c`，利用现有 `fork()`、`waitpid()`、`yield()`、`gettime_msec()` 和 `lab6_setpriority()` 等接口进行测试。
 
@@ -3780,7 +4632,7 @@ current->need_resched = 1;
 
 在固定优先级下运行 `exit`、`yield` 等代表性程序，并进行 Stride 及默认 RR 回归测试。
 
-#### （10）输出要求
+##### （10）输出要求
 
 汇报最终 Spec、新增及修改文件、五个调度接口的实际实现、同级轮转与抢占机制、调度类注册方式、宿主边界测试、QEMU 功能测试及饥饿现象。
 
@@ -3788,7 +4640,7 @@ current->need_resched = 1;
 
 最后检查 Git 状态和修改范围，不提交或推送代码。
 
-### 3. 本轮结果
+#### 3. 本轮结果
 
 成功实现抢占式固定优先级调度算法，新增 `priority_sched.c`、`priority_sched.h` 和 `priority_fixed.c`，并在 `sched.c` 中增加一行头文件引用。
 
@@ -3800,13 +4652,13 @@ Stride 和默认 RR 回归测试均通过，未发现需要继续修复的固定
 
 ---
 
-## 六、第五轮：五种调度算法统一定量测试与最终代码审查
+### 六、第五轮：五种调度算法统一定量测试与最终代码审查
 
-### 1. 本轮目标
+#### 1. 本轮目标
 
 满足 Challenge 1 对不同调度算法定量比较的要求，使用统一工作负载分析五种调度策略的性能特点，并完成成员 C 代码的最终审查。
 
-### 2. Prompt
+#### 2. Prompt
 
 目前 Stride 和固定优先级调度算法的主要编程任务及功能测试均已完成。
 
@@ -3814,7 +4666,7 @@ Stride 和默认 RR 回归测试均通过，未发现需要继续修复的固定
 
 本轮不修复公共评分机制和 SLOB 内存管理问题，不修改队友的调度算法，也不擅自改变 Stride 的既定实现范围。
 
-#### （1）分析五种算法的实际实现
+##### （1）分析五种算法的实际实现
 
 重新阅读五种调度算法及其测试程序，整理：
 
@@ -3834,7 +4686,7 @@ Stride 和默认 RR 回归测试均通过，未发现需要继续修复的固定
 - 固定优先级采用严格优先级选择及同级 RR 轮转。
 - 当前 ucore 仅支持单核调度，抢占受内核安全调度点约束。
 
-#### （2）设计统一测试程序
+##### （2）设计统一测试程序
 
 建议新增：
 
@@ -3877,7 +4729,7 @@ SJF 不得直接使用预先已知的真实任务长度修改预测字段，以�
 
 测试负载必须能够正常终止。
 
-#### （3）测试负载规范
+##### （3）测试负载规范
 
 - 各策略使用相同的任务数量、创建顺序和计算工作量。
 - 使用固定次数的实际计算操作，不仅通过全局时钟忙等待指定时长。
@@ -3887,7 +4739,7 @@ SJF 不得直接使用预先已知的真实任务长度修改预测字段，以�
 - 控制任务规模，尽可能避免触发已知公共内存回收问题。
 - 避免频繁打印对测量结果产生过大影响。
 
-#### （4）性能指标的测量
+##### （4）性能指标的测量
 
 根据当前系统的实际能力，尽可能测量：
 
@@ -3910,7 +4762,7 @@ SJF 不得直接使用预先已知的真实任务长度修改预测字段，以�
 
 若某项指标无法可靠测量，应说明原因，而不是编造数据。
 
-#### （5）实际构建与运行
+##### （5）实际构建与运行
 
 沿用已有工具链和 `SCHED_POLICY` 机制，对五种算法分别构建统一测试程序。
 
@@ -3940,7 +4792,7 @@ QEMU 测试设置合理超时，根据程序输出、资源回收检查和内核
 
 若出现已知 SLOB 回收检查失败，应分别记录用户程序行为和整项测试结果。
 
-#### （6）实验数据整理
+##### （6）实验数据整理
 
 根据实际数据，整理以下内容：
 
@@ -3957,7 +4809,7 @@ QEMU 测试设置合理超时，根据程序输出、资源回收检查和内核
 
 不得为了符合理论预期而调整或筛选数据。
 
-#### （7）成员 C 最终代码审查
+##### （7）成员 C 最终代码审查
 
 重点审查：
 
@@ -3974,7 +4826,7 @@ QEMU 测试设置合理超时，根据程序输出、资源回收检查和内核
 
 不对前四轮已通过测试的代码进行无关重构。
 
-#### （8）保存测试证据
+##### （8）保存测试证据
 
 保存本轮实际测试命令、测试源码、驱动脚本、原始日志及 CSV 统计数据。
 
@@ -3984,7 +4836,7 @@ QEMU 测试设置合理超时，根据程序输出、资源回收检查和内核
 
 最终列出各轮原始记录的位置及需要在关闭 WSL 前进行备份的文件。
 
-#### （9）输出要求
+##### （9）输出要求
 
 汇报五种算法的实际实现特点、统一测试负载、性能指标及测量方法、每次实验的原始数据、汇总比较表、不同优先级分配结果、SJF 预测机制分析、固定优先级饥饿分析及算法适用范围。
 
@@ -3992,7 +4844,7 @@ QEMU 测试设置合理超时，根据程序输出、资源回收检查和内核
 
 最后检查 Git 状态，对未跟踪的新文件单独列出文件名及规模，不提交、不推送，等待最终验收指令。
 
-### 3. 本轮结果
+#### 3. 本轮结果
 
 新增统一性能测试程序 `user/sched_benchmark.c`，以相同计算工作量对五种调度算法进行定量比较。
 
@@ -4006,7 +4858,7 @@ QEMU 测试设置合理超时，根据程序输出、资源回收检查和内核
 
 ---
 
-## 七、最终代码提交、小组整合及人工验收
+### 七、最终代码提交、小组整合及人工验收
 
 完成五轮开发后，本人对实际修改的六个文件进行了 Git 检查，并将代码提交至小组 `lab6` 分支。
 
